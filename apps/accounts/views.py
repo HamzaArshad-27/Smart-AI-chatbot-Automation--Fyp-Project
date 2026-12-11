@@ -8,6 +8,8 @@ from django.contrib import messages
 from django.core.mail import send_mail
 from django.utils import timezone
 from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.db import IntegrityError
 from django.core.mail import EmailMessage
 from apps.companies.models import Company
@@ -348,6 +350,7 @@ def pending_approval(request, user_id=None):
     return render(request, 'accounts/pending_approval.html', {'pending_user': user})
 
 
+@never_cache
 def login_view(request):
     """Login view"""
     if request.user.is_authenticated:
@@ -416,7 +419,11 @@ def login_view(request):
                 
                 # Redirect to next URL or dashboard
                 next_url = request.GET.get('next', '')
-                if next_url and next_url.startswith('/'):
+                if next_url and url_has_allowed_host_and_scheme(
+                    next_url,
+                    allowed_hosts={request.get_host()},
+                    require_https=request.is_secure(),
+                ):
                     return redirect(next_url)
                 return redirect(get_redirect_url(user))
             else:

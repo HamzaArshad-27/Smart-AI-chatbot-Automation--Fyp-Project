@@ -1,4 +1,5 @@
 from django.shortcuts import render, get_object_or_404, redirect
+from django.conf import settings
 from django.utils.text import slugify
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib import messages
@@ -6,13 +7,15 @@ from django.core.paginator import Paginator
 from django.db.models import Q, Avg, F
 from django.http import JsonResponse
 from django.utils import timezone
+from django.core.exceptions import ObjectDoesNotExist
 from .models import Product, Category, ProductReview, ProductImage, Wishlist
-from .forms import ProductForm, ProductReviewForm, ProductImageForm
+from .forms import ProductForm, ProductReviewForm, ProductImageForm, ProductAttributesForm
+from .services.product_service import storefront_products
 from apps.ai_assistant.models import UserProductInterest
 
 def product_list(request, category_slug=None):
     """Display list of products with filtering and search"""
-    products = Product.objects.filter(is_active=True).select_related('company').prefetch_related('images')
+    products = storefront_products().select_related('company').prefetch_related('images')
     
     # Product type filter
     product_type = request.GET.get('type')
@@ -105,7 +108,7 @@ def product_list(request, category_slug=None):
 
 def product_detail(request, slug):
     """Display product details"""
-    product = get_object_or_404(Product, slug=slug, is_active=True)
+    product = get_object_or_404(storefront_products(), slug=slug)
     if request.user.is_authenticated and request.user.role in {"customer", "retailer"}:
         UserProductInterest.objects.create(
             user=request.user,
@@ -142,6 +145,8 @@ def product_detail(request, slug):
         'is_wishlisted': is_wishlisted,
     }
     
+    main_image = product.images.filter(is_main=True).first() or product.images.first()
+    context['seo_image_url'] = request.build_absolute_uri(main_image.image.url) if main_image else ''
     return render(request, 'products/detail.html', context)
 
 @login_required
@@ -169,6 +174,20 @@ def add_review(request, slug):
     return redirect('products:detail', slug=product.slug)
 
 # Product CRUD Views for Company
+def _can_manage_product(user, product):
+    try:
+        if user.role == 'company':
+            company = user.company_profile
+            return company.is_active and product.company_id == company.pk
+        if user.role == 'seller':
+            seller = user.seller_profile
+            return (seller.is_active and seller.company.is_active and product.seller_id == seller.pk
+                    and product.company_id == seller.company_id)
+    except ObjectDoesNotExist:
+        pass
+    return False
+
+
 @login_required
 def product_manage(request):
     """Manage products - for company and seller"""
@@ -189,13 +208,14 @@ def product_manage(request):
         'low_stock_count': products.filter(stock_quantity__lte=F('low_stock_threshold')).count(),
         'featured_count': products.filter(is_featured=True).count(),
         'categories': categories,
+        'seller': getattr(request.user, 'seller_profile', None),
+        'company': getattr(request.user, 'company_profile', None),
     }
     return render(request, 'products/manage.html', context)
 
 @login_required
 def product_create(request):
     """Create new product"""
-    print(f"User role: {request.user.role}")  # Debug print
     
     if request.user.role == 'company':
         try:
@@ -216,47 +236,24 @@ def product_create(request):
         return redirect('dashboard:index')
     
     company_currency = company.currency if company else 'USD'
-    from apps.core.currency import CURRENCY_SYMBOLS, convert_currency
+    from apps.core.currency import CURRENCY_SYMBOLS
     company_currency_symbol = CURRENCY_SYMBOLS.get(company_currency, '$')
+    attributes_form = ProductAttributesForm(request.POST if request.method == 'POST' else None)
     
     if request.method == 'POST':
         form = ProductForm(request.POST)
-        if form.is_valid():
+        if form.is_valid() and attributes_form.is_valid():
             try:
-                product = form.save(commit=False)
-                product.company = company
-                product.seller = seller
-                product.slug = slugify(product.name)
-                
-                # Convert price fields from Company currency to USD!
-                if company_currency != 'USD':
-                    if product.price:
-                        product.price = convert_currency(product.price, 'USD', company_currency)
-                    if product.compare_price:
-                        product.compare_price = convert_currency(product.compare_price, 'USD', company_currency)
-                    if product.cost_per_item:
-                        product.cost_per_item = convert_currency(product.cost_per_item, 'USD', company_currency)
-                
-                # Ensure unique slug
-                original_slug = product.slug
-                counter = 1
-                while Product.objects.filter(slug=product.slug).exists():
-                    product.slug = f"{original_slug}-{counter}"
-                    counter += 1
-                
-                product.save()
-                
-                # Handle multiple images
-                images = request.FILES.getlist('images')
-                for i, image in enumerate(images):
-                    ProductImage.objects.create(
-                        product=product,
-                        image=image,
-                        is_main=(i == 0),
-                        order=i
-                    )
-                
+                from apps.products.services.product_service import create_product
+                from apps.ai_assistant.services.draft_images import validate_product_image
+                images = [validate_product_image(image) for image in request.FILES.getlist('images')]
+                product = create_product(company=company, seller=seller,
+                                         product_data=form.cleaned_data, images=images,
+                                         currency=company_currency, attributes=attributes_form.cleaned_data)
+
                 messages.success(request, f'Product "{product.name}" created successfully!')
+                if request.POST.get('action') == 'save_and_add':
+                    return redirect('products:create')
                 return redirect('products:manage')
             except Exception as e:
                 messages.error(request, f'Error creating product: {str(e)}')
@@ -270,10 +267,18 @@ def product_create(request):
     
     context = {
         'form': form,
+        'attributes_form': attributes_form,
         'categories': categories,
         'is_edit': False,
         'company_currency': company_currency,
         'company_currency_symbol': company_currency_symbol,
+        'ai_analysis_timeout': settings.AI_IMAGE_BUDGET + 10,
+        'ai_description_timeout': settings.SELLER_DESCRIPTION_TIMEOUT + 10,
+        'ocr_enabled': settings.OCR_ENABLED,
+        'ai_image_max_mb': settings.AI_PRODUCT_MAX_IMAGE_MB,
+        'ai_seo_timeout': settings.OLLAMA_TIMEOUT * 2 + 15,
+        'seller': seller,
+        'company': company,
     }
     return render(request, 'products/form.html', context)
 
@@ -281,24 +286,22 @@ def product_create(request):
 def product_edit(request, product_id):
     """Edit existing product"""
     product = get_object_or_404(Product, id=product_id)
-    
-    # Check permission
-    if request.user.role == 'company' and product.company != request.user.company_profile:
-        messages.error(request, 'You do not have permission to edit this product')
-        return redirect('products:manage')
-    elif request.user.role == 'seller' and product.seller != request.user.seller_profile:
-        messages.error(request, 'You do not have permission to edit this product')
-        return redirect('products:manage')
+    if not _can_manage_product(request.user, product):
+        messages.error(request, 'You do not have permission to edit products')
+        return redirect('dashboard:index')
         
     company = product.company
     company_currency = company.currency if company else 'USD'
     from apps.core.currency import CURRENCY_SYMBOLS, convert_currency
     company_currency_symbol = CURRENCY_SYMBOLS.get(company_currency, '$')
+    attributes_form = ProductAttributesForm(request.POST if request.method == 'POST' else None,
+                                            initial=product.attributes)
     
     if request.method == 'POST':
         form = ProductForm(request.POST, instance=product)
-        if form.is_valid():
+        if form.is_valid() and attributes_form.is_valid():
             product = form.save(commit=False)
+            product.attributes = attributes_form.cleaned_data
             
             # Convert price fields from Company currency to USD!
             if company_currency != 'USD':
@@ -330,6 +333,9 @@ def product_edit(request, product_id):
         'company_currency': company_currency,
         'company_currency_symbol': company_currency_symbol,
     }
+    context['seller'] = getattr(request.user, 'seller_profile', None)
+    context['attributes_form'] = attributes_form
+    context['company'] = company
     return render(request, 'products/form.html', context)
 
 @login_required
@@ -337,13 +343,9 @@ def product_delete(request, product_id):
     """Delete product"""
     product = get_object_or_404(Product, id=product_id)
     
-    # Check permission
-    if request.user.role == 'company' and product.company != request.user.company_profile:
+    if not _can_manage_product(request.user, product):
         messages.error(request, 'You do not have permission to delete this product')
-        return redirect('products:manage')
-    elif request.user.role == 'seller' and product.seller != request.user.seller_profile:
-        messages.error(request, 'You do not have permission to delete this product')
-        return redirect('products:manage')
+        return redirect('dashboard:index')
     
     if request.method == 'POST':
         product_name = product.name
@@ -351,17 +353,17 @@ def product_delete(request, product_id):
         messages.success(request, f'Product "{product_name}" deleted successfully!')
         return redirect('products:manage')
     
-    return render(request, 'products/delete.html', {'product': product})
+    return render(request, 'products/delete.html', {'product': product,
+        'seller': getattr(request.user, 'seller_profile', None), 'company': product.company})
 
 @login_required
 def product_images(request, product_id):
     """Manage product images"""
     product = get_object_or_404(Product, id=product_id)
     
-    # Check permission
-    if request.user.role == 'company' and product.company != request.user.company_profile:
+    if not _can_manage_product(request.user, product):
         messages.error(request, 'You do not have permission to manage images for this product')
-        return redirect('products:manage')
+        return redirect('dashboard:index')
     
     if request.method == 'POST':
         form = ProductImageForm(request.POST, request.FILES)
@@ -377,6 +379,7 @@ def product_images(request, product_id):
         'product': product,
         'images': images,
         'form': ProductImageForm(),
+        'seller': getattr(request.user, 'seller_profile', None), 'company': product.company,
     }
     return render(request, 'products/images.html', context)
 
@@ -384,6 +387,9 @@ def product_images(request, product_id):
 def product_image_delete(request, image_id):
     """Delete product image"""
     image = get_object_or_404(ProductImage, id=image_id)
+    if not _can_manage_product(request.user, image.product):
+        messages.error(request, 'You do not have permission to manage images for this product')
+        return redirect('dashboard:index')
     product_id = image.product.id
     
     if request.method == 'POST':
@@ -466,7 +472,7 @@ def category_delete(request, category_id):
 
 def api_products(request):
     """API endpoint for products with filtering"""
-    products = Product.objects.filter(is_active=True).prefetch_related('images')
+    products = storefront_products().prefetch_related('images')
     
     # Product type filter
     product_type = request.GET.get('type')

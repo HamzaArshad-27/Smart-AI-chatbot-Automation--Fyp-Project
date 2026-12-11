@@ -18,4 +18,8 @@ whitenoise==6.12.0
 openpyxl==3.1.5
 pandas>=2.0.0
 numpy>=1.20.0
-langgraph==1.2.2
+langgraph==0.2.76
+pydantic==2.13.5
+Pillow==12.3.0
+paddleocr==3.7.0
+paddlepaddle==3.3.1

@@ -1,0 +1,242 @@
+Vendora AI improvements — implementation and verification record, 2026-11-16
+
+Scope and boundaries
+Existing Django apps, local Ollama, PaddleOCR, LangGraph and buyer widget reused.
+No new marketplace, static/live sample catalog, vector store, cloud inference,
+checkout/payment edits, production data writes or production migrations.
+Existing unrelated working-tree modifications were preserved.
+
+Changed files in this task
+apps/ai_assistant/chatbot.py — live graph entry point, bounded session/user context,
+  audit history, no static JSONTrainer import, random recommendations or answer cache.
+apps/ai_assistant/graph.py — validated understanding, read-only retrieval, grounded
+  synthesis, ordinal references, filters/currency, final catalog revalidation.
+apps/ai_assistant/buyer_prompts.py — exact requested production prompt, versioned;
+  separate bounded planning instruction, runtime data outside the system prompt.
+apps/ai_assistant/services/buyer_schema.py — Pydantic read-only tool/answer contracts.
+apps/ai_assistant/services/product_retrieval.py — one live retrieval/serialization path,
+  active eligibility, approved-review aggregation, review-count-aware ranking, verified
+  recorded-order ranking, Decimal currency, canonical links, bounded query counts.
+apps/ai_assistant/tools.py — compatibility helpers delegate to that same live path;
+  stale duplicate search and random featured fallback removed.
+apps/ai_assistant/ai_agent.py, intent_classifier.py and ai_response.py — marked
+  retired/offline; repository reference checks found no active HTTP consumer.
+apps/ai_assistant/services/ollama_client.py — role-separated /api/chat, structured
+  output validation, no canned fallback/warmup, bounded timeout, safe timing logs.
+apps/ai_assistant/services/local_runtime.py — reused loopback-only, redirect/proxy/cloud
+  alias checks; bounded per-process inference concurrency and capability checks.
+apps/ai_assistant/views.py — unchanged buyer role/API contract; input limits, rate and
+  session locks, active currency and safe reset/error handling.
+templates/includes/chatbot_widget.html — safe public cards, server currency strings,
+  approved ratings/availability/images, internal URL validation, session history/reset.
+apps/ai_assistant/services/product_description_writer.py — shared second local pass,
+  confidence-filtered facts, seven/eight-sentence schema, separate short copy, quality
+  validation, at most one bounded quality repair and honest fallback/guidance.
+apps/ai_assistant/services/product_analysis.py — invoke copywriter after fusion only;
+  extraction vs total-stage timings.
+apps/ai_assistant/services/extraction_schema.py — bounded description guidance field.
+apps/ai_assistant/services/vlm_client.py — exclude guidance from visual extraction;
+  keep first pass compact rather than asking vision to pad text; allow up to eight
+  brief physical observations to supply enough distinct evidence to the writer.
+apps/ai_assistant/services/product_fusion.py — fusion timing; identity policy retained.
+apps/ai_assistant/services/ocr_service.py — OCR timing; serialized predictor retained.
+apps/ai_assistant/services/product_form_extraction.py — shared rich copy and guidance.
+apps/ai_assistant/seller_product_graph.py — explicit grounded copy edits only; preserve
+  manual fields, replacement image review; same save/publish contract.
+apps/ai_assistant/services/seller_drafts.py — distinguish manual edits from AI
+  confirmations; retain revision/operation lease and private image persistence.
+apps/products/ai_views.py — versioned description-aware cache and full operation TTL.
+apps/products/views.py — form timeout covers description writing and limited repair.
+static/js/products/autofill.js — display sparse-evidence guidance; manual input preserved.
+templates/products/form.html — eight-line, readable editable long-description field.
+static/js/ai_assistant/seller_product.js and
+templates/ai_assistant/seller_product_assistant.html — full readable description preview.
+apps/ai_assistant/management/commands/check_local_product_ai.py — check buyer/copy tags too.
+vendora/settings.py and .env.example — explicit model, context, token, timeout,
+  residency, rate/concurrency configuration and stage logging.
+requirements.txt — declare the installed Pydantic, Pillow and Paddle dependencies
+  missing from the current requirements file. No package install performed.
+scripts/benchmark_local_ai.py — opt-in actual inference, read-only real catalog or
+  asserted disposable SQLite/evidence fixture; 1/5/10-session workloads.
+README.md and docs/LOCAL_PRODUCT_ASSISTANT.md — correct active architecture,
+  safe test commands, model installation choices, limits and benchmark instructions.
+docs/AI_IMPROVEMENT_WORKLOG.txt — pre-edit investigation and baseline observations.
+Tests: new test_buyer_conversation.py, test_local_text_runtime.py,
+  test_product_descriptions.py; expanded test_product_autofill.py,
+  test_seller_products.py and test_buyer_widget.py. Two old tests intentionally
+  updated: buyer greeting now mocks actual inference; replacement images preserve
+  manual edits and require new review instead of silently discarding entered fields.
+Migrations: NONE added or applied. Existing draft/product migrations remain unchanged.
+
+Verified data semantics
+ProductReview aggregates use approved rows, not stale Product rating counters.
+Rating ranking: (average * approved_count + 3 * 5) / (approved_count + 5).
+total_sold increases at order placement before payment/delivery and decreases on
+cancellation. It is recorded net order units, never verified paid/time-based sales.
+Digital products follow existing checkout's stock rule; no checkout behavior changed.
+SQL selection precedes inference. Retrieval plus serialization uses 3 queries with
+personalization in the isolated test, independent of per-card image/review count.
+Final prices, inventory, publication and reviews are re-read after generation.
+Free prose passes additional URL, numeric/claim and ID checks; this is defense in
+depth, not a mathematical guarantee of model factuality. Human seller review remains
+required. The server alone selects and serializes public cards and links.
+
+Tests and experiments (updated as verification finishes)
+Baseline: 120 existing tests passed in 9.799 seconds.
+Final complete isolated suite: 161 passed in 8.460 seconds, zero failures/skips.
+This includes Node execution of the real widget renderer/send function and seller
+JavaScript. The AI-specific suite separately passed 156/156 in 13.069 seconds,
+with zero failures/skips. No automated mutating tests or test_all.py were run
+against the production database; the opt-in real-catalog benchmarks were read-only.
+Django check passed; makemigrations --check --dry-run: no changes detected.
+compileall and node --check on both changed standalone JS files passed.
+pip check: no broken requirements. Node executes actual template functions in tests.
+
+Actual before/after nine-turn workload: real /ai/chat requests, isolated EMPTY
+in-memory catalog, messages [hello, running shoes under $80, only black] repeated
+three times. No inference mock. Before: p50 2.63ms, p95/max 2249.84ms, 6-7 queries;
+the old static path returned 5 product cards in 6 turns despite an empty database.
+Initial new graph using installed qwen3:4b: p50 35214.01ms, p95/max 43666.94ms,
+6-7 queries, all nine statuses 200, all nine card lists correctly empty. These
+are not comparable-quality answers: model conversation is slower than canned
+responses. This run preceded the one-call greeting optimization; no latency
+improvement from that later optimization is claimed without a new measurement.
+
+Real PostgreSQL read-only check: 2 eligible stocked products, both named Work Boots,
+with stored USD prices 20.00 and 10.00. One public selection query took 546.97ms
+including initial connection. These are observed database records, not fixture inserts.
+
+Seller composition experiments, explicit evidence FIXTURE (not a live listing):
+qwen3:4b initial attempts failed length validation (20 words/1 sentence; then
+98 words/7 sentences). A structured-sentence attempt produced 107 words in 38.51s,
+but manual inspection found unsupported comfort, button-function and reliability
+claims; validation was tightened to reject these, and subsequent output was rejected
+in 32.91s. llama3.1:8b timed out after 92.42s; phi3:mini output was rejected for
+unsupported claims after 42.36s. None of those unsafe candidates was persisted.
+Mocked deterministic 123-word/eight-sentence copy passes all quality and integration
+checks; that mocked latency is NOT a real-model performance measurement.
+
+Models
+Recommended buyer candidate: qwen3.5:9b; constrained candidate qwen3.5:4b;
+27b requires separate capacity/quality benchmarking. These tags were NOT installed
+at task start. qwen3.5:4b was subsequently downloaded with explicit approval and
+actually validated; 9b and 27b remain uninstalled/unbenchmarked. No silent fallback.
+Installed and actually exercised: qwen3:4b, llama3.1:8b, phi3:mini, qwen3.5:4b.
+Local .env explicitly sets BUYER_CHAT_MODEL=qwen3.5:4b and
+SELLER_DESCRIPTION_MODEL=qwen3.5:4b. SELLER_TEXT_MODEL=qwen3:4b is retained.
+Buyer timeout/tokens/context/residency defaults: 90s/700/8192/5m.
+Description defaults: 90s per attempt/650 tokens/4096 context/keep_alive=0,
+at most two attempts. Global per-process capacity=1 and queue wait=2s.
+Ollama 0.40.16 reports qwen3.5:4b as Q4_K_M, 4.2B parameters with completion,
+vision, tools and thinking; false thinking is supported and explicitly selected.
+Existing VLM_MODEL=qwen3-vl:4b-instruct is retained; qwen3-vl:8b-instruct remains
+the example configuration for more capable hosts. Standard 8b and 4b thinking tags
+are installed but are not substitutes for the configured Instruct image tag.
+All defaults/configuration variables are listed in LOCAL_PRODUCT_ASSISTANT.md.
+
+Security and remaining deployment considerations
+Buyer customer/retailer roles, seller ownership/approval, CSRF, private images,
+draft revisions/leases and explicit transactional/idempotent save/publish retained.
+Chat cannot buy, create orders, alter prices/stock/reviews, or read private orders.
+Model requests remain loopback-only, no proxies/redirects/remote model aliases.
+No raw messages, OCR, images, credentials or private product costs in telemetry.
+Per-process inference semaphore is not a cluster-wide capacity manager; configure
+shared-cache rate/session locking and aggregate Ollama capacity for multiple workers.
+Native OCR and started model inference cannot be cancelled by closing the browser.
+First-token latency and host process RSS were not measured (non-streaming API).
+During installed qwen3:4b testing, Ollama reported 4.2GB loaded model/context size,
+42% CPU / 58% GPU with an 8192 context. That is Ollama residency metadata, not
+whole-host/process RSS. No RAM/VRAM hardware recommendation is claimed as measured.
+PostgreSQL concurrent writes and large-catalog load were not exercised; no production
+writes were permitted. Live language quality in Urdu/Roman Urdu was not benchmarked.
+Pre-existing out-of-scope blockers: hardcoded privileged authentication branch in
+accounts/views.py; checkout marks card/PayPal paths paid without a verified external
+payment confirmation. Both require separate remediation before production deployment.
+Neither was changed as part of this AI task; no credentials are reproduced here.
+
+Safe verification
+python -X utf8 -m compileall -q apps/ai_assistant apps/products
+python manage.py check --settings=vendora.test_settings
+python manage.py makemigrations --check --dry-run --settings=vendora.test_settings
+python manage.py test apps.ai_assistant --settings=vendora.test_settings
+python manage.py test --settings=vendora.test_settings
+python -X utf8 -B scripts/benchmark_local_ai.py --live --model <installed-tag> --seller-copy
+python -X utf8 -B scripts/benchmark_local_ai.py --live --model <installed-tag> --isolated-api
+python -X utf8 -B scripts/benchmark_local_ai.py --live --model <installed-tag> --sessions 1 5 10 --rounds 1 --messages 'Show work boots under $80'
+Do not run test_all.py against normal settings/real database.
+
+Example (ISOLATED fixture, not a live catalog claim)
+POST /ai/chat/ {"message":"I need running shoes under $80"}
+Test fixture products: Black Running Shoes USD60, Blue Running Shoes USD75,
+Luxury Running Shoes USD180. Eligible cards contain only the first two with
+reverse('products:detail', slug=...) URLs and 'Not yet reviewed' when reviewless.
+Follow-up 'only black' retains the running-shoes/budget context and returns only
+the black fixture. Changing its current stock to zero removes it on the next turn.
+
+Additional real concurrency measurement (installed qwen3:4b, read-only PostgreSQL)
+Workload: "Show work boots under $80", 1 turn per independent graph session.
+Capacity=1 per process, queue deadline=2 seconds; no inference mocks.
+1 session: 1 success, 0 busy, wall/p95 76.867s (cold), 4 DB queries.
+5 sessions: 1 success, 4 busy, wall 47.276s; p50 2.126s, p95 47.274s.
+10 sessions: 1 success, 9 busy, wall 48.308s; p50 2.188s, p95 48.306s.
+The low p50 values in the concurrent runs are busy rejections, NOT successful
+generation latency. Successful warm generation remained about 47-48 seconds.
+All successes returned the two verified Work Boots cards with canonical links,
+USD10/USD20, live availability and no-review labels. No data writes or deadlocks.
+These runs overlapped the approved Qwen3.5 download; resource contention may affect
+latency. They preceded later numeric-normalization/taxonomy-context refinements;
+the final graph adds one bounded taxonomy query. No claimed final speedup.
+
+Final-model validation
+The approved qwen3.5:4b download completed and the local configuration was explicitly
+updated after inference validation. Structured detailed copy now has a unique valid
+fact_id per sentence, checked before text reaches either product form or seller chat.
+Earlier prose-only attempts and false positives in negated capability statements
+were investigated; the policy/validator distinguish an unknown function from a claim
+and disallow process commentary, commercial claims and unsupported technical wording.
+
+Live seller copy, explicitly labelled ISOLATED verified-evidence fixture:
+eight sentences, 110 words; 158.173 seconds total including one length repair.
+Attempt 1: 73.375s, prompt 776 tokens, output 354; 98 words, eight sentences.
+Attempt 2: 84.797s, prompt 955 tokens, output 423; accepted 110-word description.
+Short copy is separately constrained and deterministic sentence trimming removes
+truncated trailing clauses; it is never substituted for the long description.
+This fixture includes specific physical details and a confirmed material. It is
+not a fabricated live product, and no production row was inserted or edited.
+
+Live buyer, real PostgreSQL catalog, qwen3.5:4b, three related turns:
+"Show work boots under $80" -> two current real listings, USD10 and USD20.
+"Which of these has better reviews?" -> two reviewless listings, no invented rating.
+"Show cheaper ones" -> USD10 listing only; the USD20 listing is excluded.
+All three turns succeeded; no inference mock or data write. Durations 59.363s,
+49.358s and 55.590s; p50=55.590s, p95/max=59.363s, wall=164.312s.
+DB query counts: 5, 5, 7 (the cheaper refinement re-reads prior public listings).
+Initial live testing exposed database IDs being confused with ordinal positions and
+mixed comparison/refinement flags; the final planner receives only one-based positions,
+schema-bounded 1..4 references and required control flags. These failures were fixed
+before the successful zero-error run, not hidden as successful conversations.
+Later plain-text/action-offer normalization and defensive field refinements were
+covered by isolated tests; no new speed measurement is claimed for those small edits.
+
+Live actual-image form smoke, the user's existing TV photo (isolated SQLite only):
+the product was identified, required descriptive/SEO/type/category fields populated,
+no Product created. OCR 16.172s, VLM 99.2s (load12.2, prompt21.9, generation63.0,
+323 tokens), fusion <0.001s; endpoint100.3s, repeat0.02s. Copy composition was
+intentionally skipped because too few confidence-filtered physical facts remained;
+the result was a shorter factual description plus a request for confirmed details.
+This does NOT demonstrate 110 words from that particular photo; forcing that length
+would manufacture details. The richer fixture is the measured long-copy success.
+
+Verification status at completion
+Implemented and checked paths: shared local seller evidence/copy generation,
+review/edit/rewrite, isolated draft/save/publish regressions, real-image autofill,
+local buyer planning/synthesis, session refinements/comparisons, verified cards,
+approved reviews, recorded-order ranking, currencies, privacy and error handling.
+No production migration/data mutation occurred. Restart Django to load the explicit
+model configuration, then hard-refresh the browser for the updated JavaScript.
+Remaining limits: high local inference latency; sparse-image descriptions can be
+shorter; generation/grounding checks are not a semantic proof and human seller
+review remains necessary; capacity=1 intentionally rejects excess concurrent work.
+The larger recommended models, live multilingual conversation quality, first-token
+latency, sustained large-catalog load and multi-worker deployment were not verified.
+The pre-existing authentication/payment issues above remain production blockers.

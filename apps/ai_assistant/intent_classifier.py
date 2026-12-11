@@ -1,3 +1,4 @@
+"""Retired experimental classifier; active buyer planning is graph.understand."""
 from apps.ai_assistant.services.ollama_client import OllamaClient
 
 VALID_INTENTS = {

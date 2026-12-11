@@ -1,0 +1,28 @@
+flowchart TD
+    Buyer["Customer or retailer"] --> Widget["Shopping chat widget"]
+    Widget --> API["POST /ai/chat/"]
+    API --> Guard["Authentication, buyer role, CSRF<br/>Input limits, rate limit, session lock"]
+    Guard --> Context["Load bounded session history<br/>Preferences, currency, previous product positions"]
+    Context --> Plan["LangGraph: understand<br/>Local LLM + validated BuyerPlan"]
+    Plan -. "Role-separated local model request" .-> LLM["Ollama: qwen3.5:4b"]
+    Plan --> Route{"Request type"}
+    Route -->|"Greeting with valid brief reply"| Reply["Plain-text response"]
+    Route -->|"Shopping / comparison"| Retrieve["LangGraph: retrieve<br/>Validated ORM filters and ranking"]
+    Route -->|"Categories / clarification"| Answer["LangGraph: answer<br/>Verified facts + local LLM synthesis"]
+    Route -->|"Private order question"| Orders["Direct to My Orders / support<br/>No private order lookup or mutation"]
+    Orders --> Reply
+
+    Retrieve --> DB[("Live PostgreSQL catalog<br/>Active products and owners<br/>Approved reviews and recorded order units")]
+    DB --> Facts["Bounded candidate facts<br/>Budget, attributes, availability and currency"]
+    Facts --> Answer
+    Answer -. "Second local model call for shopping turns" .-> LLM
+    Answer --> Fresh["Re-read current product facts<br/>Price, stock, eligibility and reviews"]
+    Fresh --> Validate["Validate selected IDs and response<br/>Build canonical product links on server"]
+    Validate --> Cards["Verified product cards<br/>Price / currency, reviews, image, stock, link"]
+    Cards --> Reply
+    Reply --> Save["Save session context<br/>Write current user's ChatHistory audit"]
+    Save --> JSON["JSON: response + suggestions"]
+    JSON --> Widget
+    Failure["Unavailable / invalid / busy model"] -.-> Safe["Readable error or factual fallback<br/>No invented products"]
+    LLM -. "Timeout / invalid output" .-> Failure
+    Safe -.-> JSON

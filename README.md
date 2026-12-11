@@ -124,7 +124,7 @@ DEV_MODE=True
 SITE_URL=http://127.0.0.1:8000
 DB_NAME=vendora
 DB_USER=postgres
-DB_PASSWORD=123451
+DB_PASSWORD=change-me
 DB_HOST=localhost
 DB_PORT=5432
 EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
@@ -138,6 +138,7 @@ DEFAULT_FROM_EMAIL=your-email@gmail.com
 REDIS_URL=redis://localhost:6379
 OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_MODEL=qwen2.5:3b
+BUYER_CHAT_MODEL=qwen3.5:9b
 OLLAMA_TIMEOUT=60
 ```
 
@@ -176,11 +177,14 @@ Open the project in your browser:
 - Admin: http://127.0.0.1:8000/admin/
 - Login: http://127.0.0.1:8000/accounts/login/
 - Dashboard: http://127.0.0.1:8000/dashboard/
-- AI assistant: http://127.0.0.1:8000/ai/
+- AI shopping assistant: the homepage chat widget (customer/retailer accounts)
 
 ## 9) AI assistant setup
 
-This project includes an AI assistant that uses Ollama and vector embeddings.
+Buyer chat uses a local Ollama model, bounded session context, and read-only live
+Django catalog retrieval. It does not use the static JSON export or a vector database.
+Seller images stay in the existing local OCR/VLM pipeline; a second local text
+pass composes longer descriptions when sufficient verified evidence exists.
 
 Start Ollama:
 
@@ -191,23 +195,31 @@ ollama serve
 Pull the default model used in the settings:
 
 ```powershell
-ollama pull qwen2.5:3b
+ollama pull qwen3.5:9b
 ```
 
-If you want to inspect the local AI model settings, check `vendora/settings.py`.
+Set `BUYER_CHAT_MODEL` to a tag you have explicitly installed. `qwen3.5:4b` is a
+smaller deployment candidate. At task start neither Qwen3.5 tag was installed;
+`qwen3.5:4b` was then downloaded with approval and selected in the local `.env`
+after validation. The 9B tag remains an unbenchmarked recommendation for this host.
+There is no silent model download or automatic buyer fallback.
+Set `SELLER_DESCRIPTION_MODEL` separately; it defaults to `SELLER_TEXT_MODEL`.
+See `docs/LOCAL_PRODUCT_ASSISTANT.md` and `docs/AI_IMPROVEMENT_REPORT.txt` for
+configuration, measured results, limitations, and safe smoke commands.
 
 ## 10) Run tests
 
 Run Django test suite:
 
 ```powershell
-python manage.py test
+python manage.py test --settings=vendora.test_settings
 ```
 
-Run the custom chatbot test script:
+Use isolated Django regression tests. The legacy `test_all.py` selects a real
+user and must not be run against the normal project database:
 
 ```powershell
-python test_all.py
+python manage.py test apps.ai_assistant --settings=vendora.test_settings
 ```
 
 ## Useful commands
@@ -230,15 +242,49 @@ python manage.py runserver 0.0.0.0:8000
 - Set `DEV_MODE=False` if you want stricter approval-based user registration.
 - Redis is recommended if you enable background tasks or Celery workers later.
 
-## License
+## Local Seller AI Product Listing Assistant
 
-This project is intended for academic/demo use unless you add your own license terms.
+The seller dashboard and product management page include **Add Product with AI**.
+Photos stay on the Django server: PP-OCRv6-medium reads printed text, Qwen3-VL
+understands visible properties through local Ollama, and deterministic fusion
+checks printed identities against OCR. Qwen3 handles ambiguous text, rewrites,
+and SEO; simple price/stock replies are parsed without a model call.
 
-## Support
+Sellers review and edit the persistent draft, supply price and stock, then choose
+**Save as Draft** (inactive, hidden from buyers) or **Publish Product** (active).
+A saved draft can be published without duplicating the product or converting
+its price again. Nothing publishes on image upload. Images and cached evidence
+remain attached to the authoritative database draft until a final action.
 
-For setup issues, verify:
+Setup from the project root with the virtual environment activated:
 
-1. PostgreSQL is running and your database exists.
-2. `.env` values are correct.
-3. Python packages are installed in the active virtual environment.
-4. Ollama is running when testing AI features.
+```powershell
+python -m pip install -r requirements.txt
+ollama pull qwen3-vl:8b-instruct
+ollama pull qwen3:4b
+python -X utf8 manage.py migrate
+python -X utf8 manage.py check_local_product_ai --prepare-ocr
+python -X utf8 manage.py check_local_product_ai --smoke-image --smoke-text
+python -X utf8 manage.py runserver
+```
+
+Ollama must be running. The first OCR preparation downloads model weights;
+subsequent inference is local. See `.env.example` for configuration. Configure
+`VLM_MODEL` to the local tag you actually downloaded. No cloud API key is used
+by the image pipeline. Existing credentials may remain in `.env` but are ignored.
+For memory-limited machines, pull `qwen3-vl:4b-instruct` and set
+`VLM_MODEL=qwen3-vl:4b-instruct`. Select an Instruct variant for listing extraction
+to avoid spending the response budget on reasoning.
+Use only a loopback Ollama address and locally installed models; cloud tags,
+remote model aliases, proxies and HTTP redirects are rejected.
+
+The application uses PostgreSQL as before. Automated tests explicitly use
+in-memory SQLite and temporary image storage:
+
+```powershell
+python -X utf8 -B manage.py test apps --settings=vendora.test_settings
+python -X utf8 -B manage.py makemigrations --check --dry-run
+```
+
+[Implementation, API routes, migrations, local setup, security, test results,
+and limitations](docs/LOCAL_PRODUCT_ASSISTANT.md).

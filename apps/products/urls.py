@@ -1,9 +1,13 @@
 from django.urls import path
 from . import views
+from . import ai_views
 
 app_name = 'products'
 
 urlpatterns = [
+    path('ai/autofill/', ai_views.autofill_product, name='ai_autofill'),
+    path('ai/seo/', ai_views.generate_seo, name='ai_seo'),
+    path('ai/description/', ai_views.generate_description, name='ai_description'),
     # Public views
     path('', views.product_list, name='list'),
     path('category/<slug:category_slug>/', views.product_list, name='category_list'),

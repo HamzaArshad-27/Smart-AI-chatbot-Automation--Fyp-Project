@@ -170,6 +170,11 @@
 
         {% elif user.role == 'seller' %}
             <li class="nav-item">
+                <a class="nav-link {% if '/ai/seller/product/' in request.path %}active{% endif %}" href="{% url 'ai_assistant:seller_assistant' %}">
+                    <i class="fas fa-wand-magic-sparkles"></i> Add Product with AI
+                </a>
+            </li>
+            <li class="nav-item">
                 <a class="nav-link" href="{% url 'orders:seller_orders' %}">
                     <i class="fas fa-shopping-cart"></i> All Orders
                     {% if pending_orders > 0 %}

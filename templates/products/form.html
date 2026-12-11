@@ -7,6 +7,10 @@
 {% block extra_css %}
 {{ block.super }}
 <style>
+    .checkout-loader { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: rgba(248,250,252,.94); }
+    .checkout-loader[hidden] { display: none; }
+    .ai-filled { border-color: #2563eb !important; background: #eff6ff !important; }
+    .ai-autofill-panel { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 12px; margin-top: 12px; font-size: .85rem; }
     /* Premium 3-column Dashboard layout styles */
     .dashboard-container {
         font-family: 'Inter', sans-serif;
@@ -252,6 +256,14 @@
 <div class="container-fluid mt-2 dashboard-container">
     <form method="post" enctype="multipart/form-data" id="productForm">
         {% csrf_token %}
+        {% if form.errors or attributes_form.errors %}
+        <div class="alert alert-danger" role="alert">
+            <strong>Please correct these fields before publishing:</strong>
+            <ul class="mb-0">{% for field in form %}{% for error in field.errors %}<li>{{ field.label }}: {{ error }}</li>{% endfor %}{% endfor %}
+            {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}</ul>
+            {% for field in attributes_form %}{% for error in field.errors %}<p>{{ field.label }}: {{ error }}</p>{% endfor %}{% endfor %}
+        </div>
+        {% endif %}
         <div class="row g-4">
             
             <!-- COLUMN 1: col-lg-5 (Core Details & Images) -->
@@ -288,7 +300,7 @@
                         </div>
                         <div class="col-6">
                             <label class="field-label">Stock Quantity<span class="required-star">*</span></label>
-                            <input type="number" name="stock_quantity" id="id_stock_quantity" class="field-input" required placeholder="0" value="{{ form.stock_quantity.value|default:0 }}">
+                            <input type="number" name="stock_quantity" id="id_stock_quantity" class="field-input" required min="0" placeholder="Enter available units" value="{% if form.is_bound or is_edit %}{{ form.stock_quantity.value|default_if_none:'' }}{% endif %}">
                             {% if form.stock_quantity.errors %}
                                 <div class="invalid-feedback d-block">{{ form.stock_quantity.errors.0 }}</div>
                             {% endif %}
@@ -310,7 +322,16 @@
 
                     <div>
                         <label class="field-label">Description<span class="required-star">*</span></label>
-                        <textarea name="description" id="id_description" class="field-input" rows="4" required placeholder="Detailed product description...">{{ form.description.value|default:'' }}</textarea>
+                        <textarea name="description" id="id_description" class="field-input" rows="8" style="line-height:1.65" required placeholder="Detailed product description...">{{ form.description.value|default:'' }}</textarea>
+                        <details id="listingCopyTools" class="mt-2" data-url="{% url 'products:ai_description' %}" data-timeout="{{ ai_description_timeout }}">
+                            <summary>Generate a description from reviewed details</summary>
+                            <label for="listingNotes">Reviewed features and uses (one fact per line)</label>
+                            <textarea id="listingNotes" class="field-input" rows="4" maxlength="2000"></textarea>
+                            <button id="generateListingCopy" type="button" class="btn btn-outline-primary">Generate description</button>
+                            <button id="adoptListingCopy" type="button" class="btn btn-outline-primary" disabled>Use description</button>
+                            <p id="listingCopyStatus" role="status"></p>
+                            <p id="listingCopyPreview"></p>
+                        </details>
                         {% if form.description.errors %}
                             <div class="invalid-feedback d-block">{{ form.description.errors.0 }}</div>
                         {% endif %}
@@ -327,11 +348,18 @@
                     <div class="drag-drop-area" onclick="document.getElementById('imageInput').click()">
                         <i class="fas fa-cloud-upload-alt fa-2x text-primary mb-2 d-block"></i>
                         <span class="fw-bold d-block" style="font-size:0.85rem; color:#1e293b;">Click to upload images</span>
-                        <span class="text-muted" style="font-size:0.7rem;">PNG, JPG, WEBP up to 5MB each. Drag files to order.</span>
+                        <span class="text-muted" style="font-size:0.7rem;">PNG, JPG, WEBP up to {{ ai_image_max_mb|default:10 }}MB each. Drag files to order.</span>
                     </div>
-                    <input type="file" name="images" id="imageInput" multiple accept="image/*" style="display: none;">
+                    <input type="file" name="images" id="imageInput" multiple accept="image/jpeg,image/png,image/webp" style="display: none;">
 
                     <div class="upload-thumbnail-row" id="imagePreviewGrid"></div>
+                    <div id="productAutofill" class="ai-autofill-panel" data-url="{% url 'products:ai_autofill' %}" data-timeout="{{ ai_analysis_timeout|default:150 }}">
+                        <p id="autofillStatus" role="status" aria-live="polite" class="mb-2">Upload a photo for editable product proposals. Review the details before saving.</p>
+                        {% if ocr_enabled %}<button id="verifyProductLabels" type="button" class="btn btn-sm btn-outline-primary">Read printed labels</button>{% endif %}
+                        <small>Photos are analyzed locally on this server. Price, stock and other commercial details remain yours to enter.</small>
+                        <small class="d-block mt-2">The first photo is analyzed. Show one main product, in focus and well lit, ideally at least 600 pixels on its longest side. A readable brand or model is optional. Avoid tiny thumbnails and collages of different products.</small>
+                        <button id="retryAutofill" type="button" class="btn btn-sm btn-outline-primary mt-2" hidden>Retry image analysis</button>
+                    </div>
 
                     {% if is_edit and existing_images %}
                         <div class="mt-3">
@@ -413,24 +441,27 @@
                 <div class="product-card">
                     <div class="product-card-header">
                         <h5 class="product-card-title"><i class="fas fa-search text-primary"></i> SEO &amp; Social Media</h5>
+                        <button id="generateSeo" type="button" class="btn btn-sm btn-outline-primary mt-2"
+                                data-url="{% url 'products:ai_seo' %}" data-timeout="{{ ai_seo_timeout|default:135 }}">Generate SEO with AI</button>
+                        <p id="seoStatus" class="small text-muted mt-2 mb-0" role="status" aria-live="polite">Image analysis fills SEO automatically. You can also generate it from the product details.</p>
                     </div>
 
                     <div class="mb-2">
                         <label class="field-label">SEO Title</label>
-                        <input type="text" id="seoTitle" class="field-input" placeholder="SEO Title">
+                        <input type="text" name="seo_title" id="seoTitle" maxlength="70" class="field-input" placeholder="SEO Title" value="{{ form.seo_title.value|default_if_none:'' }}">
                     </div>
 
                     <div class="mb-3">
                         <label class="field-label">SEO Description</label>
-                        <textarea id="seoDescription" class="field-input" rows="2" placeholder="SEO Meta Description"></textarea>
+                        <textarea name="seo_description" id="seoDescription" maxlength="160" class="field-input" rows="2" placeholder="SEO Meta Description">{{ form.seo_description.value|default_if_none:'' }}</textarea>
                     </div>
 
                     <div>
                         <label class="field-label">Open Graph Image</label>
                         <div class="d-flex align-items-center gap-2">
-                            <input type="file" id="ogImageFile" class="field-input" style="font-size:0.75rem;" accept="image/*">
+                            <span class="text-muted small">Uses the primary product photo automatically.</span>
                             <div class="border rounded bg-light" style="width: 32px; height: 32px; flex-shrink: 0; display:flex; align-items:center; justify-content:center;">
-                                <i class="far fa-image text-muted"></i>
+                                <img id="ogImagePreview" alt="Social preview" style="max-width:100%;max-height:100%;" hidden>
                             </div>
                         </div>
                     </div>
@@ -491,15 +522,12 @@
                         </div>
                     </div>
 
+                    {% for field in attributes_form %}
                     <div class="mb-2">
-                        <label class="field-label">Brand (Optional)</label>
-                        <input type="text" id="optionalBrand" class="field-input" placeholder="e.g., Sony">
+                        <label class="field-label" for="{{ field.id_for_label }}">{{ field.label }} (Optional)</label>
+                        {{ field }}
                     </div>
-
-                    <div>
-                        <label class="field-label">Product Type (Optional)</label>
-                        <input type="text" id="optionalType" class="field-input" placeholder="Physical / Digital">
-                    </div>
+                    {% endfor %}
                 </div>
 
                 <!-- Product Visibility Card -->
@@ -590,6 +618,7 @@
                     <button type="submit" class="btn-publish mb-2" id="submitBtn">
                         <i class="fas fa-save me-2"></i> {% if is_edit %}Save Changes{% else %}Publish Product{% endif %}
                     </button>
+                    <p class="small text-muted">Review the generated details and enter price and stock, then publish to save the product and images.</p>
                     {% if not is_edit %}
                         <button type="button" class="btn-draft mb-2" onclick="saveAndAddAnother()">
                             <i class="fas fa-plus me-1"></i> Save &amp; Add Another
@@ -606,7 +635,7 @@
 </div>
 
 <!-- Loader overlay -->
-<div id="loadingOverlay" class="checkout-loader">
+<div id="loadingOverlay" class="checkout-loader" hidden aria-live="polite">
     <div class="text-center">
         <div class="spinner-border text-primary" role="status" style="width: 3rem; height: 3rem;">
             <span class="visually-hidden">Loading...</span>
@@ -619,6 +648,7 @@
 {% block extra_js %}
 {{ block.super }}
 <script>
+    const activeSymbol = "{{ company_currency_symbol|default:'$'|escapejs }}";
     // Sync prices (Price in Column 1 & Sale Price in Column 2)
     const priceCol1 = document.getElementById('id_price');
     const salePriceCol2 = document.getElementById('salePriceMiddle');
@@ -676,6 +706,9 @@
     imageInput?.addEventListener('change', function(e) {
         const files = Array.from(e.target.files);
         uploadedFiles = [...uploadedFiles, ...files];
+        const combined = new DataTransfer();
+        uploadedFiles.forEach(file => combined.items.add(file));
+        imageInput.files = combined.files;
         displayImagePreviews();
     });
 
@@ -698,6 +731,8 @@
                     previewProductImage.src = event.target.result;
                     previewProductImage.style.display = 'block';
                     previewPlaceholderIcon.style.display = 'none';
+                    const ogPreview = document.getElementById('ogImagePreview');
+                    if (ogPreview) { ogPreview.src = event.target.result; ogPreview.hidden = false; }
                 }
             };
             reader.readAsDataURL(file);
@@ -706,6 +741,8 @@
         if (uploadedFiles.length === 0 && previewProductImage && previewPlaceholderIcon) {
             previewProductImage.style.display = 'none';
             previewPlaceholderIcon.style.display = 'block';
+            const ogPreview = document.getElementById('ogImagePreview');
+            if (ogPreview) { ogPreview.removeAttribute('src'); ogPreview.hidden = true; }
         }
     }
 
@@ -715,6 +752,7 @@
         uploadedFiles.forEach(file => newFileList.items.add(file));
         imageInput.files = newFileList.files;
         displayImagePreviews();
+        imageInput.dispatchEvent(new Event('productimageschanged'));
     }
 
     // Delete existing product image (edit mode)
@@ -745,12 +783,13 @@
         return cookieValue;
     }
 
-    const activeSymbol = "{{ company_currency_symbol|default:'$' }}";
-
     // Form submit loading
     const form = document.getElementById('productForm');
     form?.addEventListener('submit', function() {
-        document.getElementById('loadingOverlay').style.display = 'flex';
+        document.getElementById('loadingOverlay').hidden = false;
+    });
+    window.addEventListener('pageshow', function() {
+        document.getElementById('loadingOverlay').hidden = true;
     });
 
     // Save and add another
@@ -760,8 +799,11 @@
         actionInput.type = 'hidden';
         actionInput.name = 'action';
         actionInput.value = 'save_and_add';
+        const existing = form.querySelector('input[name="action"]');
+        if (existing) existing.remove();
         form.appendChild(actionInput);
-        form.submit();
+        form.requestSubmit();
     }
 </script>
+<script src="{% static 'js/products/autofill.js' %}" defer></script>
 {% endblock %}

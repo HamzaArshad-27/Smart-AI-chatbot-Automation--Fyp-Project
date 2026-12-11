@@ -2,7 +2,14 @@
 {% load static %}
 {% load currency_tags %}
 
-{% block title %}{{ product.name }} | Vendora Marketplace{% endblock %}
+{% block title %}{{ product.seo_title|default:product.name }} | Vendora Marketplace{% endblock %}
+{% block meta %}
+<meta name="description" content="{{ product.seo_description|default:product.short_description|striptags }}">
+<meta property="og:type" content="product">
+<meta property="og:title" content="{{ product.seo_title|default:product.name }}">
+<meta property="og:description" content="{{ product.seo_description|default:product.short_description|striptags }}">
+{% if seo_image_url %}<meta property="og:image" content="{{ seo_image_url }}">{% endif %}
+{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -361,6 +368,13 @@
                 <div class="mb-4">
                     <h6 class="fw-bold text-dark mb-1">Description</h6>
                     <p class="text-secondary mb-0" style="font-size: 0.9rem; line-height: 1.5;">{{ product.description|linebreaksbr }}</p>
+                    {% if product.attributes %}
+                    <dl class="row mt-3 mb-0">
+                        {% for label, value in product.attributes.items %}
+                        <dt class="col-sm-4 text-capitalize">{{ label }}</dt><dd class="col-sm-8">{{ value }}</dd>
+                        {% endfor %}
+                    </dl>
+                    {% endif %}
                 </div>
 
                 <!-- Related category link -->

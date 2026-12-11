@@ -1,11 +1,31 @@
 from django import forms
+from decimal import Decimal
 from .models import Product, ProductReview, Category, ProductImage
+
+
+class ProductAttributesForm(forms.Form):
+    brand = forms.CharField(max_length=200, required=False)
+    model = forms.CharField(max_length=200, required=False)
+    product_type = forms.CharField(max_length=200, required=False)
+    color = forms.CharField(max_length=200, required=False)
+    material = forms.CharField(max_length=200, required=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        ids = {'brand': 'optionalBrand', 'model': 'optionalModel', 'product_type': 'optionalType',
+               'color': 'optionalColor', 'material': 'optionalMaterial'}
+        for name, field in self.fields.items():
+            field.widget.attrs.update({'id': ids[name], 'class': 'field-input'})
+
+    def clean(self):
+        from django.utils.html import strip_tags
+        return {key: strip_tags(value).strip() for key, value in super().clean().items() if value}
 
 class ProductForm(forms.ModelForm):
     class Meta:
         model = Product
         fields = [
-            'name', 'category', 'description', 'short_description',
+            'name', 'category', 'description', 'short_description', 'seo_title', 'seo_description',
             'price', 'compare_price', 'cost_per_item', 'stock_quantity',
             'low_stock_threshold', 'sku', 'barcode', 'weight', 'dimensions',
             'is_active', 'is_featured', 'is_digital'
@@ -43,13 +63,18 @@ class ProductForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields['sku'].required = False
         self.fields['low_stock_threshold'].required = False
+        self.fields['cost_per_item'].required = False
 
     def clean(self):
         cleaned_data = super().clean()
+        if cleaned_data.get('cost_per_item') is None:
+            cleaned_data['cost_per_item'] = Decimal('0')
+        if cleaned_data.get('low_stock_threshold') is None:
+            cleaned_data['low_stock_threshold'] = 5
         price = cleaned_data.get('price')
         compare_price = cleaned_data.get('compare_price')
         
-        if compare_price and price and compare_price <= price:
+        if compare_price is not None and price is not None and compare_price <= price:
             self.add_error('compare_price', 'Compare price (original price) must be greater than the sale price to apply a valid discount.')
             
         return cleaned_data

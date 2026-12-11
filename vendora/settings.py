@@ -170,8 +170,77 @@ CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
 
 # AI assistant (Ollama)
-OLLAMA_BASE_URL = "http://localhost:11434"
-OLLAMA_MODEL = "tinyllama"  # Using lightweight model
+OLLAMA_BASE_URL = config('OLLAMA_BASE_URL', default='http://localhost:11434')
+OLLAMA_MODEL = config('OLLAMA_MODEL', default='tinyllama')
+OLLAMA_TIMEOUT = config('OLLAMA_TIMEOUT', default=60, cast=int)
+OLLAMA_FALLBACK_MODEL = config('OLLAMA_FALLBACK_MODEL', default='qwen2.5:3b')
+AI_PRODUCT_MAX_IMAGE_MB = config('AI_PRODUCT_MAX_IMAGE_MB', default=10, cast=int)
+AI_PRODUCT_MAX_IMAGE_PIXELS = config('AI_PRODUCT_MAX_IMAGE_PIXELS', default=20000000, cast=int)
+AI_PRODUCT_RATE_LIMIT = config('AI_PRODUCT_RATE_LIMIT', default=30, cast=int)
+AI_PRODUCT_DRAFT_DAYS = config('AI_PRODUCT_DRAFT_DAYS', default=7, cast=int)
+AI_PRODUCT_DRAFT_ROOT = Path(config('AI_PRODUCT_DRAFT_ROOT', default=str(BASE_DIR / 'private_uploads')))
+VLM_PROVIDER = config('VLM_PROVIDER', default='ollama')
+VLM_MODEL = config('VLM_MODEL', default='qwen3-vl:8b-instruct')
+VLM_TIMEOUT = config('VLM_TIMEOUT', default=180, cast=int)
+AI_IMAGE_BUDGET = config('AI_IMAGE_BUDGET', default=65, cast=int)
+AI_VLM_MODEL_REVISION = config('AI_VLM_MODEL_REVISION', default='')
+AI_IMAGE_CACHE_TTL = config('AI_IMAGE_CACHE_TTL', default=300, cast=int)
+VLM_MAX_SIDE = config('VLM_MAX_SIDE', default=768, cast=int)
+VLM_MAX_TOKENS = config('VLM_MAX_TOKENS', default=768, cast=int)
+VLM_CONTEXT = config('VLM_CONTEXT', default=4096, cast=int)
+VLM_KEEP_ALIVE = config('VLM_KEEP_ALIVE', default='5m')
+SELLER_TEXT_MODEL = config('SELLER_TEXT_MODEL', default='qwen3:4b')
+SELLER_TEXT_KEEP_ALIVE = config('SELLER_TEXT_KEEP_ALIVE', default='0')
+BUYER_CHAT_MODEL = config('BUYER_CHAT_MODEL', default=SELLER_TEXT_MODEL)
+BUYER_CHAT_TIMEOUT = config('BUYER_CHAT_TIMEOUT', default=90, cast=int)
+BUYER_CHAT_MAX_TOKENS = config('BUYER_CHAT_MAX_TOKENS', default=700, cast=int)
+BUYER_CHAT_CONTEXT = config('BUYER_CHAT_CONTEXT', default=8192, cast=int)
+BUYER_CHAT_KEEP_ALIVE = config('BUYER_CHAT_KEEP_ALIVE', default='5m')
+BUYER_CHAT_RATE_LIMIT = config('BUYER_CHAT_RATE_LIMIT', default=20, cast=int)
+SELLER_DESCRIPTION_MODEL = config('SELLER_DESCRIPTION_MODEL', default=SELLER_TEXT_MODEL)
+SELLER_DESCRIPTION_TIMEOUT = config('SELLER_DESCRIPTION_TIMEOUT', default=90, cast=int)
+SELLER_DESCRIPTION_MAX_TOKENS = config('SELLER_DESCRIPTION_MAX_TOKENS', default=650, cast=int)
+SELLER_DESCRIPTION_CONTEXT = config('SELLER_DESCRIPTION_CONTEXT', default=4096, cast=int)
+SELLER_DESCRIPTION_KEEP_ALIVE = config('SELLER_DESCRIPTION_KEEP_ALIVE', default='0')
+LOCAL_AI_MAX_CONCURRENT = config('LOCAL_AI_MAX_CONCURRENT', default=1, cast=int)
+LOCAL_AI_QUEUE_TIMEOUT = config('LOCAL_AI_QUEUE_TIMEOUT', default=2, cast=int)
+AI_CACHE_URL = config('AI_CACHE_URL', default='')
+if AI_CACHE_URL:
+    CACHES = {'default': {'BACKEND': 'django.core.cache.backends.redis.RedisCache', 'LOCATION': AI_CACHE_URL,
+                          'OPTIONS': {'socket_timeout': 2, 'socket_connect_timeout': 2}}}
+OCR_MODEL = config('OCR_MODEL', default='PP-OCRv6-medium')
+OCR_ENABLED = config('OCR_ENABLED', default=False, cast=bool)
+OCR_TIMEOUT = config('OCR_TIMEOUT', default=12, cast=int)
+OCR_DEVICE = config('OCR_DEVICE', default='cpu')
+OCR_ENABLE_MKLDNN = config('OCR_ENABLE_MKLDNN', default=False, cast=bool)
+OCR_MAX_SIDE = config('OCR_MAX_SIDE', default=1600, cast=int)
+OCR_DETECTION_MODEL_DIR = config('OCR_DETECTION_MODEL_DIR', default='')
+OCR_RECOGNITION_MODEL_DIR = config('OCR_RECOGNITION_MODEL_DIR', default='')
+AI_HIGH_CONFIDENCE_THRESHOLD = config('AI_HIGH_CONFIDENCE_THRESHOLD', default=0.85, cast=float)
+AI_LOW_CONFIDENCE_THRESHOLD = config('AI_LOW_CONFIDENCE_THRESHOLD', default=0.60, cast=float)
+# Record timings and completion status without image bytes or extracted product text.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {'local_ai_console': {'class': 'logging.StreamHandler'}},
+    'loggers': {
+        name: {'handlers': ['local_ai_console'], 'level': 'INFO', 'propagate': False}
+        for name in (
+            'apps.ai_assistant.services.vlm_client',
+            'apps.ai_assistant.services.product_analysis',
+            'apps.ai_assistant.services.ollama_client',
+            'apps.ai_assistant.services.product_description_writer',
+            'apps.ai_assistant.graph',
+            'apps.ai_assistant.chatbot',
+            'apps.ai_assistant.services.ocr_service',
+            'apps.ai_assistant.services.product_fusion',
+            'apps.ai_assistant.services.local_runtime',
+            'apps.ai_assistant.services.inference_cache',
+            'apps.ai_assistant.services.seller_drafts',
+            'apps.products.ai_views',
+        )
+    },
+}
 # AI Assistant Settings
 AI_DATA_REFRESH_INTERVAL = 3600  # 1 hour
 # Session settings

@@ -1,0 +1,33 @@
+flowchart TD
+    Assistant["Employee seller<br/>Dedicated AI product assistant"] --> Upload["POST /ai/seller/product/upload/"]
+    Form["Company or employee seller<br/>Existing product form"] --> Autofill["POST /products/ai/autofill/"]
+    Upload --> Guard["Role / ownership / CSRF checks<br/>Image validation and safe decoding"]
+    Autofill --> Guard
+    Guard --> Parallel["Shared analyze_product_locally<br/>Independent image streams"]
+    Parallel --> OCR["Local PaddleOCR<br/>Printed labels and confidence"]
+    Parallel --> VLM["Local Ollama VLM<br/>qwen3-vl:4b-instruct<br/>Product identity and visible features"]
+    OCR --> Fusion["Deterministic evidence fusion<br/>OCR-first identity, confidence filtering<br/>Commercial fields remain unknown"]
+    VLM --> Fusion
+    Fusion --> Clear{"One recognizable product?"}
+    Clear -->|"No / multiple products"| Clarify["Ask for clarification or another photo<br/>Retain useful evidence where safe"]
+    Clear -->|"Yes"| Enough{"Enough trusted evidence?"}
+    Enough -->|"Yes"| Writer["Local text copywriter<br/>qwen3.5:4b<br/>Structured sentences tied to verified facts"]
+    Writer --> Quality["Validate facts, references and limits<br/>At most one bounded quality repair"]
+    Enough -->|"No"| Short["Short factual description<br/>Ask for confirmed missing details"]
+    Quality -->|"Accepted"| Copy["Detailed description + separate short summary<br/>Separate bounded SEO metadata"]
+    Quality -->|"Unavailable / invalid"| Short
+    Short --> Copy
+    Copy --> Review["Editable preview / form autofill<br/>Human enters price, stock and missing facts"]
+    Clarify --> Review
+    Review -->|"Seller assistant"| Draft[("SellerProductDraft and draft images<br/>Revision checks, leases, cached evidence<br/>Private image storage")]
+    Draft --> Edits["Seller chat: confirm facts / edit / rewrite<br/>Reuse evidence; no OCR/VLM rerun for text"]
+    Edits --> Review
+    Draft --> Explicit["Explicit Save as Draft / Publish action"]
+    Review -->|"Ordinary product form"| Submit["Explicit form submission"]
+    Explicit --> Service["Shared product service<br/>Owner checks, ProductForm validation<br/>Transactional, idempotent AI save/publish"]
+    Submit --> Service
+    Service --> Product[("Product + ProductImage")]
+    Product --> Status{"Published?"}
+    Status -->|"No"| Hidden["Saved draft: inactive and hidden"]
+    Hidden -->|"Explicit publish"| Service
+    Status -->|"Yes"| Public["Published product<br/>Eligible for marketplace and buyer retrieval"]

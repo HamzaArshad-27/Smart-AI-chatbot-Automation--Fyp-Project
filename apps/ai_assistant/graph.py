@@ -1,253 +1,278 @@
-from typing import Dict, List, Optional, TypedDict
+"""Read-only buyer graph: understand -> retrieve -> grounded answer."""
+import logging
+import re
+import time
+from decimal import Decimal
+from typing import TypedDict
 
+from django.conf import settings
 from langgraph.graph import END, StateGraph
 
-from apps.ai_assistant.intent_classifier import classify_user_intent
-from apps.ai_assistant.services.ollama_client import OllamaClient
-from apps.ai_assistant.tools import (
-    extract_category_keyword,
-    get_all_categories,
-    get_featured_products,
-    get_products_by_category,
-    search_products,
+from .buyer_prompts import BUYER_SYSTEM_PROMPT, UNDERSTANDING_PROMPT
+from .services.buyer_schema import BuyerPlan
+from .services.ollama_client import OllamaClient, OllamaClientError
+from .services.product_retrieval import retrieve_products, serialize_products
+from .services.local_runtime import inference_budget
+from apps.core.currency import CURRENCY_RATES
+from apps.products.models import Category
+
+logger = logging.getLogger(__name__)
+
+
+class AssistantState(TypedDict, total=False):
+    user: object
+    message: str
+    history: list
+    constraints: dict
+    previous_ids: list
+    focused_ids: list
+    resolved_ids: list
+    currency: str
+    plan: object
+    candidates: list
+    facts: list
+    categories: list
+    response: str
+    suggestions: list
+    previous_question: str
+    missing_references: bool
+    retrieval_message: str
+
+
+BUDGET = re.compile(
+    r'\b(under|below|up to|at most|less than|over|above|at least|more than)\s*'
+    r'(USD|PKR|SAR|AED|EUR|GBP|Rs\.?|[$\u20ac\u00a3])?\s*(\d[\d,]{0,11}(?:\.\d{1,2})?)'
+    r'\s*(USD|PKR|SAR|AED|EUR|GBP|Rs\.?)?\b', re.I,
 )
+ORDINAL = re.compile(r'\b(first|second|third|fourth)\b', re.I)
 
 
-class AssistantState(TypedDict):
-    messages: List[Dict[str, str]]
-    step: str
-    intent: str
-    selected_category_id: Optional[int]
-    last_search_keyword: Optional[str]
-    products_found: List[Dict]
-    categories_shown: bool
-    last_response: str
+def fallback_plan(message, categories, previous):
+    lower = message.lower().strip(' .!?')
+    if lower in {'hi', 'hello', 'hey', 'salam', 'assalamualaikum'}:
+        return BuyerPlan(intent='greeting')
+    if re.search(r'\b(my order|my account|order status|cancel my)\b', lower):
+        return BuyerPlan(intent='order')
+    if re.search(r'\bcategories\b', lower):
+        return BuyerPlan(intent='categories')
+    if re.search(r'\b(highest.rated|top.rated|best rated)\b', lower):
+        return BuyerPlan(intent='top_rated')
+    if re.search(r'\b(best.?sell(?:ers|ing)|most sold)\b', lower):
+        return BuyerPlan(intent='bestsellers')
+    if previous and re.search(r'\b(compare|better rated|which|than the|those two)\b', lower):
+        return BuyerPlan(intent='compare')
+    if previous and re.search(r'\b(alternative|cheaper|in.stock|that brand)\b', lower):
+        return BuyerPlan(intent='refine')
+    category = next((name for name in sorted(categories, key=len, reverse=True)
+                     if re.search(r'(?<!\w)' + re.escape(name.lower()) + r'(?!\w)', lower)), None)
+    if category:
+        return BuyerPlan(intent='search', category=category)
+    query = re.sub(r'^(?:show me|find me|find|looking for|i need|i want)\s+', '', BUDGET.sub('', lower)).strip()
+    if query and len(query) <= 100 and len(query.split()) <= 6:
+        return BuyerPlan(intent='search', query=query)
+    return BuyerPlan(intent='clarify')
 
 
-def _latest_user_message(state: AssistantState) -> str:
-    for item in reversed(state.get("messages", [])):
-        if item.get("role") == "user":
-            return item.get("content", "").strip()
-    return ""
-
-
-def _format_product_lines(products: List[Dict]) -> str:
-    # Keep plain-text fallback helper (no HTML), but product rendering should happen in frontend cards.
-    lines = []
-    for product in products:
+def understand(state):
+    categories = list(Category.objects.filter(is_active=True).order_by('name', 'pk').values_list('name', flat=True)[:40])
+    message, previous = state['message'], state.get('previous_ids', [])[:4]
+    fallback = fallback_plan(message, categories, previous)
+    plan = fallback
+    if fallback.intent not in ('greeting', 'order'):
         try:
-            price_value = float(product.get("price", 0))
-            lines.append(f'- {product.get("name", "Product")} - ${price_value:.2f}')
-        except (TypeError, ValueError):
-            lines.append(f'- {product.get("name", "Product")}')
-    return "\n".join(lines)
+            with inference_budget(settings.BUYER_CHAT_TIMEOUT):
+                plan = OllamaClient().chat_json(BUYER_SYSTEM_PROMPT + '\n\n' + UNDERSTANDING_PROMPT, {
+                    'message': message, 'recent_history': [row for row in state.get('history', [])[-6:] if row['role'] == 'user'],
+                    'shopping_context': state.get('constraints', {}), 'currency': state['currency'],
+                    'previous_product_positions': list(range(1, len(previous) + 1)),
+                    'focused_positions': [previous.index(pk) + 1 for pk in state.get('focused_ids', []) if pk in previous],
+                    'active_categories': categories,
+                }, BuyerPlan, max_tokens=300)
+        except OllamaClientError:
+            logger.info('buyer_plan provider fallback')
+    updates = {'reset': plan.reset and bool(re.search(r'\b(new search|start over|instead show|forget)\b', message, re.I))}
+    if fallback.category:
+        updates['category'] = fallback.category
+    elif plan.category and plan.category.casefold() not in {name.casefold() for name in categories}:
+        updates.update(category=None, query=plan.query or plan.category)
+    budget = BUDGET.search(message)
+    if budget:
+        direction, prefix, amount, suffix = budget.groups()
+        budgets = {'$': 'USD', '\u20ac': 'EUR', '\u00a3': 'GBP', 'RS': 'PKR'}
+        code = (prefix or suffix or state['currency']).upper().rstrip('.')
+        field = 'min_price' if direction.casefold() in {'over', 'above', 'at least', 'more than'} else 'max_price'
+        updates.update({field: amount.replace(',', ''), 'currency': budgets.get(code, code)})
+    if previous:
+        positions = ['first', 'second', 'third', 'fourth']
+        refs = [positions.index(word.lower()) + 1 for word in ORDINAL.findall(message)]
+        if re.search(r'\bfirst two\b', message, re.I):
+            refs = [1, 2]
+        if refs or fallback.intent == 'compare':
+            updates.update(intent='compare' if len(refs) > 1 or fallback.intent == 'compare' else 'detail',
+                           reference_indices=list(dict.fromkeys(refs)) or plan.reference_indices,
+                           cheaper=False, exclude_previous=False, reset=False)
+            if not refs and re.search(r'\b(those|these) two\b', message, re.I):
+                updates['reference_indices'] = [previous.index(pk) + 1 for pk in state.get('focused_ids', [])[:2]
+                                                if pk in previous] or [1, 2]
+            if re.search(r'better rated|reviews|higher rated', message, re.I):
+                updates['sort'] = 'rating'
+            elif re.search(r'cheap|price|cost', message, re.I):
+                updates['sort'] = 'price_asc'
+        if re.search(r'\balternatives?\b', message, re.I):
+            updates.update(intent='refine', exclude_previous=True, reset=False, reference_indices=[])
+        if re.search(r'\bthat brand\b', message, re.I):
+            updates.update(intent='refine', reset=False)
+        if fallback.intent == 'refine' and re.search(r'\bcheaper\b', message, re.I) and updates.get('intent', plan.intent) not in ('compare', 'detail'):
+            updates.update(intent='refine', cheaper=True, exclude_previous=True, sort='price_asc')
+    plan = plan.model_copy(update=updates)
+    logger.info('buyer_plan intent=%s cheaper=%s references=%s', plan.intent, plan.cheaper, len(plan.reference_indices))
+    return {'plan': plan, 'categories': categories}
 
 
-def entry_node(state: AssistantState):
-    if state.get("step") == "awaiting_category":
-        return {"intent": "SELECT_CATEGORY"}
-    return {"intent": "ROUTE_INITIAL"}
+def retrieve(state):
+    started = time.monotonic()
+    plan = state['plan']
+    previous = state.get('previous_ids', [])[:4]
+    focused = [pk for pk in state.get('focused_ids', [])[:4] if pk in previous]
+    constraints = {} if plan.reset else dict(state.get('constraints',{}))
+    currency = plan.currency or state.get('currency','USD')
+    if currency not in CURRENCY_RATES:
+        currency = 'USD'
+    reference_turn = plan.intent in ('compare', 'detail')
+    if not reference_turn:
+        for field in ('query', 'category', 'brand', 'color', 'material'):
+            value = getattr(plan, field)
+            if value:
+                constraints[field] = value.strip()
+    for field in ('min','max'):
+        value = getattr(plan,f'{field}_price')
+        if value is not None and not reference_turn:
+            # Do not round the maximum upward and admit products over the budget.
+            constraints[f'{field}_usd'] = format(Decimal(value) / Decimal(str(CURRENCY_RATES[currency])), 'f')
+    if (constraints.get('min_usd') and constraints.get('max_usd')
+            and Decimal(constraints['min_usd']) > Decimal(constraints['max_usd'])):
+        return {'constraints': state.get('constraints', {}), 'currency': currency, 'facts': [],
+                'retrieval_message': 'Please enter a budget with the lower amount first.'}
+    if previous and re.search(r'\bthat brand\b', state['message'], re.I):
+        rows = retrieve_products({}, ids=focused or previous, available=False)
+        brands = [row.attributes.get('brand') if isinstance(row.attributes, dict) else None for row in rows]
+        if not brands or any(not isinstance(brand, str) or not brand.strip() for brand in brands) or len({brand.casefold() for brand in brands}) != 1:
+            return {'constraints': constraints, 'currency': currency, 'facts': [],
+                    'retrieval_message': 'Which brand should I look for?'}
+        constraints['brand'] = brands[0][:200]
+    if plan.cheaper and previous:
+        previous_rows = retrieve_products({},ids=focused or previous,available=False)
+        if previous_rows:
+            ceiling = min(p.price for p in previous_rows) - Decimal('0.01')
+            if constraints.get('max_usd'):
+                ceiling = min(ceiling, Decimal(constraints['max_usd']))
+            constraints['max_usd'] = str(ceiling)
+    sort = {'top_rated':'rating','bestsellers':'sales','featured':'featured'}.get(plan.intent,plan.sort)
+    ids = None
+    if plan.intent in ('compare','detail'):
+        focused_refs = [previous.index(pk) + 1 for pk in focused] if len(focused) >= 2 or plan.intent == 'detail' else []
+        refs = plan.reference_indices or focused_refs or list(range(1,len(previous)+1))
+        ids = [previous[i-1] for i in refs if i <= len(previous)]
+    else:
+        refs = []
+    products = []
+    if plan.intent in ('search','refine','compare','detail','top_rated','bestsellers','featured'):
+        # References refer to specific products, not a newly narrowed query.
+        products = retrieve_products({} if ids is not None else constraints, user=state['user'],
+                                     ids=ids, exclude=previous if plan.exclude_previous else (),
+                                     sort=sort, available=plan.intent not in ('compare','detail'))
+    facts = serialize_products(products,currency)
+    categories = state.get('categories',[]) if plan.intent == 'categories' else []
+    logger.info('buyer_retrieval completed elapsed=%.4f candidates=%s',time.monotonic()-started,len(facts))
+    return {'constraints':constraints,'currency':currency,'candidates':products,'facts':facts,'categories':categories,
+            'resolved_ids': ids or [],
+            'missing_references': bool(reference_turn and len(facts) < len(refs))}
 
 
-def classify_intent_node(state: AssistantState):
-    latest = _latest_user_message(state)
-    history_rows = []
-    for i in range(0, len(state.get("messages", [])) - 1, 2):
-        user_row = state["messages"][i]
-        bot_row = state["messages"][i + 1] if i + 1 < len(state["messages"]) else {"content": ""}
-        history_rows.append({"message": user_row.get("content", ""), "response": bot_row.get("content", "")})
-    
-    result = classify_user_intent(
-        message=latest,
-        history=history_rows[-5:],
-        awaiting_category=(state.get("step") == "awaiting_category"),
+def factual_fallback(facts, prefix='Here are the verified matching listings:'):
+    if not facts:
+        return 'The current catalog has no available products matching those constraints. Would you like to broaden the search?'
+    return prefix + '\n' + '\n'.join(
+        f"{p['name']} — {p['display_price']}; {p['rating_label']}; {p['availability']}."
+        for p in facts[:4]
     )
-    
-    # If intent is SEARCH_PRODUCTS and we have a keyword, make sure it's stored
-    keyword = result.get("keyword") or latest
-    
-    return {
-        "intent": result["intent"],
-        "last_search_keyword": keyword,
+
+
+def answer(state):
+    plan, facts = state['plan'], state['facts'][:4]
+    simple = {
+        'greeting': 'Hi! What are you shopping for?',
+        'thanks': 'You’re welcome.',
+        'farewell': 'Take care!',
+        'order': 'For help with an order, open My Orders or contact support.',
+        'clarify': 'What type of product are you looking for?',
     }
-
-
-def show_categories_node(state: AssistantState):
-    categories = get_all_categories(limit=20)
-    if not categories:
-        return {
-            "last_response": "I couldn't load categories right now. Would you like to see featured products instead?",
-            "step": "initial",
-            "products_found": [],
-        }
-    names = ", ".join([category["name"] for category in categories])
-    return {
-        "last_response": f"Available categories: {names}. Please type a category name to continue.",
-        "step": "awaiting_category",
-        "categories_shown": True,
-        "products_found": [],
-    }
-
-
-def search_products_node(state: AssistantState):
-    # Get keyword from state or from user message
-    keyword = state.get("last_search_keyword") or _latest_user_message(state)
-    
-    # Search for products
-    products = search_products(keyword, limit=5)
-    
-    if not products:
-        return {
-            "last_response": f"I couldn't find any products matching '{keyword}'. Try another keyword or ask for categories.",
-            "step": "initial",
-            "products_found": [],
-        }
-    
-    return {
-        "last_response": f"Here are products matching '{keyword}':",
-        "step": "initial",
-        "products_found": products,
-    }
-
-
-def handle_category_selection_node(state: AssistantState):
-    latest = _latest_user_message(state)
-    categories = get_all_categories(limit=200)
-    matched_category = extract_category_keyword(latest, categories)
-    
-    if not matched_category:
-        names = ", ".join([category["name"] for category in categories[:20]])
-        return {
-            "last_response": (
-                "I couldn't identify the category from your message. "
-                f"Available categories: {names}. Please type one category name."
-            ),
-            "step": "awaiting_category",
-            "products_found": [],
-        }
-
-    products = get_products_by_category(matched_category, limit=5)
-    
-    if not products:
-        return {
-            "last_response": f"No products found in {matched_category}. Would you like to try another category?",
-            "step": "awaiting_category",
-            "products_found": [],
-        }
-    
-    return {
-        "last_response": f"Great choice! Here are products in {matched_category}:",
-        "step": "initial",
-        "products_found": products,
-    }
-def show_featured_node(state: AssistantState):
-    products = get_featured_products(limit=5)
-    if not products:
-        return {
-            "last_response": "No featured products are available right now. Want to browse categories instead?",
-            "step": "initial",
-            "products_found": [],
-        }
-    return {
-        "last_response": "Here are our featured products:",
-        "step": "initial",
-        "products_found": products,
-    }
-
-
-def ask_clarification_node(state: AssistantState):
-    latest = _latest_user_message(state)
-    client = OllamaClient()
-    result = client.generate_conversation_json(
-        user_message=latest,
-        chat_history=[],
-        runtime_context=(
-            "Ask one short clarification question for shopping assistance. "
-            "Do not invent product names. Keep it under 25 words."
-        ),
-    )
-    return {
-        "last_response": result.get("reply") or "Sure, what category or product type are you interested in?",
-        "step": "initial",
-        "products_found": [],
-    }
-
-def handle_chitchat_node(state: AssistantState):
-    # For chitchat, just respond warmly
-    return {
-        "last_response": "Hello! Welcome to Vendora. How can I help you shop today?",
-        "step": "initial",
-        "products_found": [],
-    }
-
-def fallback_node(state: AssistantState):
-    # If we don't know what to do, try searching anyway
-    latest = _latest_user_message(state)
-    products = search_products(latest, limit=5)
-    
-    if products:
-        return {
-            "last_response": f"Here are products matching '{latest}':",
-            "step": "initial",
-            "products_found": products,
-        }
-    
-    return {
-        "last_response": "I can show categories, featured items, or search by keyword. What would you like?",
-        "step": "initial",
-        "products_found": [],
-    }
-
-
-def _entry_router(state: AssistantState):
-    if state.get("intent") == "SELECT_CATEGORY":
-        return "SELECT_CATEGORY"
-    return "ROUTE_INITIAL"
-
-
-def _intent_router(state: AssistantState):
-    return state.get("intent", "UNKNOWN")
+    if plan.intent in simple:
+        return {'response': simple[plan.intent], 'suggestions': []}
+    if plan.intent == 'categories':
+        return {'response': '\n'.join(state['categories'][:12]) or 'No active categories are available.', 'suggestions': []}
+    if state.get('retrieval_message'):
+        return {'response': state['retrieval_message'], 'suggestions': []}
+    if not facts:
+        if plan.intent in ('compare', 'detail'):
+            text = ('The referenced listings are no longer available.' if state.get('previous_ids')
+                    else 'Which product listing would you like to discuss?')
+        elif plan.intent == 'top_rated':
+            text = 'No available matching products have approved reviews.'
+        elif plan.intent == 'bestsellers':
+            text = 'No available matching products have recorded net order units.'
+        else:
+            text = factual_fallback([])
+        return {'response': text, 'suggestions': []}
+    prefix = 'Here are the matching listings.'
+    if plan.intent in ('compare', 'detail'):
+        prefix = 'Here are the current listing details.'
+        if state.get('missing_references'):
+            prefix = 'One or more referenced listings are no longer available. Here are the listings I can still show.'
+        if len(facts) > 1 and plan.sort == 'price_asc':
+            lowest = min(Decimal(p['price']) for p in facts)
+            cheapest = [p for p in facts if Decimal(p['price']) == lowest]
+            prefix += (' ' + cheapest[0]['name'] + ' has the lowest price.' if len(cheapest) == 1
+                       else ' The lowest price is shared by multiple listings.')
+        if len(facts) > 1 and plan.sort == 'rating':
+            rated = [p for p in facts if p['review_count']]
+            if rated:
+                highest = max(p['rating'] for p in rated)
+                best = [p for p in rated if p['rating'] == highest]
+                prefix += (' ' + best[0]['name'] + ' has the highest approved average.' if len(best) == 1
+                           else ' Multiple listings share the highest approved average.')
+            else:
+                prefix += ' None of these listings have approved reviews.'
+    if plan.intent == 'top_rated':
+        prefix = 'Highest approved customer ratings.'
+    if plan.intent == 'bestsellers':
+        prefix = 'Ranked by cumulative net units recorded on orders.'
+    lines = [prefix]
+    feature = (plan.feature_question or '').strip().casefold()
+    if (feature not in state['message'].casefold() or not re.fullmatch(r'[\w -]{1,40}', feature)
+            or feature in {'price', 'stock', 'rating', 'reviews', 'availability'}):
+        feature = ''
+    feature = feature.replace(' ', '_')
+    for product in facts:
+        detail = f"{product['name']} · {product['display_price']} · {product['rating_label']} · {product['availability']}."
+        if plan.intent == 'bestsellers':
+            detail += f" Recorded net order units: {product['recorded_order_units']}."
+        if feature:
+            value = product['attributes'].get(feature)
+            detail += f" {feature.replace('_', ' ').capitalize()}: {value or 'unavailable'}."
+        elif plan.intent == 'compare' and product['attributes']:
+            detail += ' ' + ', '.join(f"{key.replace('_', ' ')}: {value}" for key, value in product['attributes'].items()) + '.'
+        lines.append(detail)
+    return {'response': '\n'.join(lines), 'suggestions': facts}
 
 
 def build_assistant_graph():
-    workflow = StateGraph(AssistantState)
-    workflow.add_node("entry_node", entry_node)
-    workflow.add_node("classify_intent", classify_intent_node)
-    workflow.add_node("show_categories", show_categories_node)
-    workflow.add_node("handle_category_selection", handle_category_selection_node)
-    workflow.add_node("search_products", search_products_node)
-    workflow.add_node("show_featured", show_featured_node)
-    workflow.add_node("ask_clarification", ask_clarification_node)
-    workflow.add_node("handle_chitchat", handle_chitchat_node)
-    workflow.add_node("fallback", fallback_node)
-
-    workflow.set_entry_point("entry_node")
-    workflow.add_conditional_edges(
-        "entry_node",
-        _entry_router,
-        {
-            "SELECT_CATEGORY": "handle_category_selection",
-            "ROUTE_INITIAL": "classify_intent",
-        },
-    )
-    workflow.add_conditional_edges(
-        "classify_intent",
-        _intent_router,
-        {
-            "SHOW_CATEGORIES": "show_categories",
-            "SEARCH_PRODUCTS": "search_products",
-            "SELECT_CATEGORY": "handle_category_selection",
-            "SHOW_FEATURED": "show_featured",
-            "ASK_CLARIFICATION": "ask_clarification",
-            "CHITCHAT": "handle_chitchat",
-            "UNKNOWN": "fallback",
-        },
-    )
-    workflow.add_edge("show_categories", END)
-    workflow.add_edge("handle_category_selection", END)
-    workflow.add_edge("search_products", END)
-    workflow.add_edge("show_featured", END)
-    workflow.add_edge("ask_clarification", END)
-    workflow.add_edge("handle_chitchat", END)
-    workflow.add_edge("fallback", END)
-    return workflow.compile()
+    builder = StateGraph(AssistantState)
+    builder.add_node('understand',understand)
+    builder.add_node('retrieve',retrieve)
+    builder.add_node('answer',answer)
+    builder.set_entry_point('understand')
+    builder.add_edge('understand','retrieve')
+    builder.add_edge('retrieve','answer')
+    builder.add_edge('answer',END)
+    return builder.compile()

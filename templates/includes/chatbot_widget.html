@@ -454,6 +454,7 @@
 </style>
 
 <!-- ===== CHATBOT HTML ===== -->
+{% if not user.is_authenticated or user.role == 'customer' or user.role == 'retailer' %}
 <div id="vendoraChatbot" class="vendora-chatbot">
   <div id="vendoraChatWindow" class="vendora-chat-window">
     <!-- Header -->
@@ -528,8 +529,8 @@
     const inputEl = document.getElementById("vendoraChatInput");
     const messagesEl = document.getElementById("vendoraChatMessages");
     const statusBar = document.getElementById("vendoraChatStatusBar");
-    const storageKey = "vendora_chat_history";
-    const chatIdKey = "vendora_chat_id";
+    const storageKey = "vendora_chat_history_{{ user.pk|default:'guest' }}";
+    const chatIdKey = "vendora_chat_id_{{ user.pk|default:'guest' }}";
     let isProcessing = false;
     let isFullscreen = false;
 
@@ -554,8 +555,8 @@
 
     function getChatHistory() {
       try {
-        const data = sessionStorage.getItem(storageKey);
-        return data ? JSON.parse(data) : [];
+        const data = sessionStorage.getItem(storageKey + '_' + getChatId());
+        return data ? JSON.parse(data).slice(-20) : [];
       } catch (e) {
         return [];
       }
@@ -563,14 +564,20 @@
 
     function saveChatHistory(history) {
       try {
-        sessionStorage.setItem(storageKey, JSON.stringify(history));
+        sessionStorage.setItem(storageKey + '_' + getChatId(), JSON.stringify(history.slice(-20)));
       } catch (e) {
         console.warn('Failed to save chat history:', e);
       }
     }
 
-    function clearChatHistory() {
+    async function clearChatHistory() {
+      if (isProcessing) return;
       if (confirm('Are you sure you want to clear the chat history?')) {
+        try {
+          const response = await fetch("{% url 'ai_assistant:chat' %}", {method:'POST', credentials:'same-origin',
+            headers:{'Content-Type':'application/json','X-CSRFToken':getCsrfToken()}, body:JSON.stringify({reset:true, conversation_id:getChatId()})});
+          if (!response.ok) throw new Error('Reset failed');
+        } catch (error) { updateStatus('Could not reset server context; retry', 'offline'); return; }
         saveChatHistory([]);
         renderHistory();
         updateStatus('Chat cleared', 'online');
@@ -583,13 +590,9 @@
       bubble.className = "vendora-chat-bubble " + role;
 
       if (text) {
-        // Convert URLs to clickable links
-        let formattedText = text.replace(/\n/g, '<br>');
-        formattedText = formattedText.replace(
-          /(https?:\/\/[^\s]+)/g,
-          '<a href="$1" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: underline;">$1</a>'
-        );
-        bubble.innerHTML = formattedText;
+        // Preserve plain text; messages and server errors are untrusted content.
+        bubble.textContent = text;
+        bubble.style.whiteSpace = 'pre-wrap';
       }
 
       // Add timestamp
@@ -616,11 +619,10 @@
 
           const price = document.createElement("div");
           price.className = "price";
-          const priceVal = parseFloat(item.price || 0);
-          price.textContent = `$${priceVal.toFixed(2)}`;
+          price.textContent = item.display_price || `${item.price || ''} ${item.currency || 'USD'}`;
 
           const link = document.createElement("a");
-          const productUrl = item.absolute_url || item.url || "#";
+          const productUrl = typeof item.url === 'string' && /^\/products\/detail\/[a-zA-Z0-9_-]+\/$/.test(item.url) ? item.url : '#';
           link.href = productUrl;
           link.textContent = "View Product →";
           link.target = "_blank";
@@ -629,6 +631,15 @@
 
           card.appendChild(title);
           card.appendChild(price);
+          if (typeof item.image === 'string' && item.image.startsWith('/media/') && !item.image.includes('..')) {
+            const image = document.createElement('img'); image.src = item.image;
+            image.alt = item.name || 'Product'; image.loading = 'lazy';
+            image.style.cssText = 'width:100%;max-height:130px;object-fit:contain;';
+            card.appendChild(image);
+          }
+          const rating = document.createElement('div'); rating.textContent = item.rating_label || 'Unrated';
+          const stock = document.createElement('div'); stock.textContent = item.availability || 'Check listing availability';
+          card.appendChild(rating); card.appendChild(stock);
           card.appendChild(link);
           list.appendChild(card);
         });
@@ -715,14 +726,26 @@
             "Content-Type": "application/json",
             "X-CSRFToken": getCsrfToken(),
           },
-          body: JSON.stringify({ message }),
+          body: JSON.stringify({ message, conversation_id: getChatId() }),
           credentials: "same-origin",
         });
 
         removeTyping();
 
+        const contentType = response.headers.get('content-type') || '';
+        if (response.redirected || !contentType.includes('application/json')) {
+          throw new Error(response.status === 403
+            ? 'Your security token expired. Refresh the page and try again.'
+            : 'Your session may have expired. Sign in again and refresh the page.');
+        }
         const data = await response.json();
-        const replyText = data.response || "I could not generate a response right now.";
+        if (!response.ok) {
+          throw new Error(data.error || data.response || 'The assistant is temporarily unavailable. Please try again.');
+        }
+        const replyText = data.response;
+        if (typeof replyText !== 'string' || !replyText.trim()) {
+          throw new Error('The assistant returned an empty response. Please try again.');
+        }
         const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
 
         // Save bot response
@@ -740,7 +763,7 @@
       } catch (error) {
         removeTyping();
         console.error("Chat error:", error);
-        const fallback = "Sorry, the assistant is currently unavailable. Please try again.";
+        const fallback = error.message || "Sorry, the assistant is currently unavailable. Please try again.";
         history.push({
           role: "bot",
           text: fallback,
@@ -890,3 +913,31 @@
 
   })();
 </script>
+{% elif user.role == 'seller' %}
+<div class="vendora-chatbot">
+  <a href="{% url 'ai_assistant:seller_assistant' %}" class="vendora-chat-toggle"
+     title="Add Product with AI" aria-label="Open seller AI product assistant" style="text-decoration: none;">
+    <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
+  </a>
+</div>
+{% elif user.role == 'company' or user.role == 'admin' %}
+<details class="vendora-chatbot">
+  <summary class="vendora-chat-toggle" title="Assistant access" aria-label="Show assistant access information">
+    <i class="fas fa-info-circle" aria-hidden="true"></i>
+  </summary>
+  <div class="vendora-chat-guest" style="display: block; bottom: 68px;">
+    <h5>Assistant access</h5>
+    <p>You are signed in as {{ user.get_role_display }}. Shopping chat is available to customer and retailer accounts.</p>
+    {% if user.role == 'company' %}
+    <p>Use an employee seller account for the AI Product Assistant, or add a product using the product form.</p>
+    <div class="btn-group">
+      <a href="{% url 'products:create' %}" class="btn btn-primary">Add product</a>
+      <a href="{% url 'companies:manage_sellers' %}" class="btn btn-outline">Manage sellers</a>
+    </div>
+    {% else %}
+    <p>The AI Product Assistant is available to employee seller accounts.</p>
+    <div class="btn-group"><a href="{% url 'products:list' %}" class="btn btn-primary">Browse products</a></div>
+    {% endif %}
+  </div>
+</details>
+{% endif %}

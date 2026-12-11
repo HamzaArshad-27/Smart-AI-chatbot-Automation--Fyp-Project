@@ -1,0 +1,77 @@
+{% extends 'dashboard/base_dashboard.html' %}
+{% load static %}
+{% block dashboard_title %}AI Product Assistant{% endblock %}
+{% block dashboard_page_title %}AI Product Assistant{% endblock %}
+{% block extra_css %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/ai_assistant/seller_product.css' %}">
+{% endblock %}
+{% block dashboard_content %}
+<section id="sellerAssistant" class="ai-product-shell"
+ data-start="{% url 'ai_assistant:seller_start' %}" data-draft="{% url 'ai_assistant:seller_draft' %}"
+ data-upload="{% url 'ai_assistant:seller_upload' %}" data-chat="{% url 'ai_assistant:seller_chat' %}"
+ data-confirm="{% url 'ai_assistant:seller_confirm' %}" data-cancel="{% url 'ai_assistant:seller_cancel' %}"
+ data-save="{% url 'ai_assistant:seller_save' %}" data-publish="{% url 'ai_assistant:seller_publish' %}"
+ data-max-mb="{{ max_image_mb }}" data-image-timeout="{{ image_timeout }}">
+    <header class="ai-product-header">
+        <div><h1>Turn a photo into a product listing</h1><p>Upload an image. Add your price and stock. Review every detail before saving.</p></div>
+        <button id="newDraft" type="button" class="btn btn-outline-primary">New product</button>
+    </header>
+    <div id="assistantError" class="alert alert-danger" role="alert" hidden></div>
+    <div class="ai-product-columns">
+        <div class="ai-product-chat">
+            <div id="sellerMessages" class="ai-product-messages" role="log" aria-live="polite" aria-label="Product conversation"></div>
+            <div id="uploadZone" class="ai-product-upload" tabindex="0" role="button" aria-label="Upload a product image">
+                <i class="fas fa-image" aria-hidden="true"></i>
+                <span>Drop a product photo here or click to choose</span>
+                <small>JPG, PNG or WEBP · up to {{ max_image_mb }} MB. Images are analyzed locally and stay on this server.</small>
+            </div>
+            <div id="selectedImage" class="ai-product-selected" hidden>
+                <img id="selectedPreview" alt="Selected product image">
+                <span id="selectedName"></span><button id="removeImage" type="button" class="btn btn-sm btn-outline-danger">Remove</button>
+            </div>
+            <form id="sellerComposer" class="ai-product-composer">
+                {% csrf_token %}
+                <input id="imageFile" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+                <button id="chooseImage" type="button" class="btn btn-light" aria-label="Choose product image"><i class="fas fa-plus" aria-hidden="true"></i></button>
+                <label for="sellerMessage" class="visually-hidden">Message</label>
+                <input id="sellerMessage" type="text" maxlength="2000" placeholder="Set price to 89.99, stock is 25…" autocomplete="off">
+                <button id="sendMessage" type="submit" class="btn btn-primary">Send</button>
+            </form>
+            <p id="assistantStatus" class="ai-product-status" role="status">Loading your saved draft…</p>
+        </div>
+        <aside class="ai-product-review" aria-label="Product draft preview">
+            <div class="d-flex justify-content-between align-items-center"><h2>Product draft</h2><span id="draftStatus" class="badge bg-light text-dark">Draft</span></div>
+            <img id="draftImage" class="ai-product-draft-image" alt="Product draft" hidden>
+            <p id="draftCurrency" class="text-muted small"></p>
+            <dl id="draftFields"></dl>
+            <label for="draftCategory" class="form-label">Choose an existing category</label>
+            <select id="draftCategory" class="form-select mb-3"><option value="">Select category</option></select>
+            <details id="sellerReview" class="mb-3" open>
+                <summary>Review product details</summary>
+                <p class="small">Check any image proposals. Optional fields can be cleared.</p>
+                <div id="sellerReviewFields"></div>
+                <label class="form-label w-100">Reviewed features and uses (one fact per line)
+                    <textarea id="sellerListingNotes" class="form-control" maxlength="2000" rows="3"></textarea>
+                </label>
+                <button id="applySellerReview" type="button" class="btn btn-outline-primary">Apply reviewed details</button>
+                {% if ocr_enabled %}<button id="verifySellerLabels" type="button" class="btn btn-outline-primary">Read printed labels</button>{% endif %}
+                <button id="generateSellerCopy" type="button" class="btn btn-outline-primary">Generate description</button>
+                <button id="adoptSellerCopy" type="button" class="btn btn-outline-primary" disabled>Use description</button>
+                <p id="sellerCopyStatus" role="status"></p>
+                <p id="sellerCopyPreview"></p>
+            </details>
+            <details class="mb-3"><summary>Visual evidence and uncertain details</summary><div id="visualEvidence" class="small mt-2"></div></details>
+            <div class="d-flex gap-2 flex-wrap">
+                <button id="editDraft" class="btn btn-outline-primary" type="button">Edit</button>
+                <button id="saveDraft" class="btn btn-outline-primary" type="button" disabled>Save as Draft</button>
+                <button id="confirmDraft" class="btn btn-success" type="button" disabled>Publish Product</button>
+                <button id="cancelDraft" class="btn btn-outline-danger" type="button">Cancel</button>
+            </div>
+            <a id="manageProduct" class="btn btn-primary w-100 mt-3" hidden>Manage product</a>
+            <p class="small text-muted mt-3">Save as Draft keeps the product hidden from customers. Publish Product lists it in the marketplace. Change any field through chat before saving, or edit the saved product from My Products.</p>
+        </aside>
+    </div>
+</section>
+{% endblock %}
+{% block dashboard_js %}<style>.ai-long-description { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }</style><script src="{% static 'js/ai_assistant/seller_product.js' %}" defer></script>{% endblock %}

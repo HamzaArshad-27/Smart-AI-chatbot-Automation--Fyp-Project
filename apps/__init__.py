@@ -1,0 +1,1 @@
+"""Vendora domain applications."""

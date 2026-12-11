@@ -1,3 +1,7 @@
+"""Legacy experiment, retained for reference; no HTTP route uses this agent.
+
+Use chatbot.process_chat_message and the validated live-catalog graph instead.
+"""
 import json
 import logging
 from typing import Dict, Any, List
