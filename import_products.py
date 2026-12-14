@@ -12,7 +12,7 @@ Category = apps.get_model("products", "Category")
 Company = apps.get_model("companies", "Company")
 User = apps.get_model("accounts", "User")
 
-CSV_PATH = Path("vendora_moazjamil_pakistani_products.csv")
+CSV_PATH = Path("vendora_moazjamil_pakistani_products_with_cars.csv")
 
 category_mapping = {
     "Grocery & Fruits": "Grocery",
@@ -23,6 +23,7 @@ category_mapping = {
     "Home & Kitchen": "Home & Kitchen",
     "Beauty & Personal Care": "Beauty",
     "Stationery": "Books",
+    "Automotive": "Automotive",
 }
 
 def to_bool(value):
@@ -37,8 +38,8 @@ company = Company.objects.get(user=company_user)
 with open(CSV_PATH, "r", encoding="utf-8-sig", newline="") as file:
     rows = list(csv.DictReader(file))
 
-if len(rows) != 95:
-    raise ValueError(f"Expected 95 CSV records, found {len(rows)}")
+if len(rows) != 105:
+    raise ValueError(f"Expected 105 CSV records, found {len(rows)}")
 
 category_cache = {}
 seen_skus = set()
@@ -141,12 +142,12 @@ with transaction.atomic():
         if imported <= 5:
             print("IMPORTED:", name, "|", category.name, "|", sku)
 
-    if imported != 95:
-        raise ValueError(f"Expected 95 imports, got {imported}")
+    if imported != 105:
+        raise ValueError(f"Expected 105 imports, got {imported}")
 
     final_count = Product.objects.filter(company=company).count()
 
-    if final_count != 95:
+    if final_count != 105:
         raise ValueError(f"Unexpected company product count: {final_count}")
 
     print("\n========== SUCCESS ==========")
