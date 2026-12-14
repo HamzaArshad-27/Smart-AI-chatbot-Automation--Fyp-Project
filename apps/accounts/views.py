@@ -7,7 +7,6 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.mail import send_mail
 from django.utils import timezone
-from django.urls import reverse
 from django.db import IntegrityError
 from django.core.mail import EmailMessage
 from apps.companies.models import Company
@@ -116,18 +115,6 @@ Vendora Team
         print(f"Email sending failed: {str(e)}")
         return False
 
-def get_redirect_url(user):
-    """Get the appropriate redirect URL based on user role"""
-    role_redirects = {
-        'admin': 'dashboard:admin',
-        'company': 'dashboard:company',
-        'seller': 'dashboard:seller',
-        'retailer': 'dashboard:retailer',
-        'customer': 'dashboard:customer',
-    }
-    return reverse(role_redirects.get(user.role, 'dashboard:index'))
-
-
 def create_company_profile(user, form_data=None):
     """Create or get company profile for a user"""
     try:
@@ -158,7 +145,7 @@ def create_company_profile(user, form_data=None):
 def register(request):
     """User registration view"""
     if request.user.is_authenticated:
-        return redirect('dashboard:index')
+        return redirect('core:home')
     
     if request.method == 'POST':
         form = UserRegistrationForm(request.POST, request.FILES)
@@ -351,7 +338,7 @@ def pending_approval(request, user_id=None):
 def login_view(request):
     """Login view"""
     if request.user.is_authenticated:
-        return redirect('dashboard:index')
+        return redirect('core:home')
     
     if request.method == 'POST':
         form = UserLoginForm(request.POST)
@@ -414,11 +401,8 @@ def login_view(request):
                 
                 messages.success(request, f'👋 Welcome back, {user.get_full_name() or user.email}!')
                 
-                # Redirect to next URL or dashboard
-                next_url = request.GET.get('next', '')
-                if next_url and next_url.startswith('/'):
-                    return redirect(next_url)
-                return redirect(get_redirect_url(user))
+                # Start authenticated sessions at the storefront.
+                return redirect('core:home')
             else:
                 messages.error(request, '❌ Invalid email or password.')
     else:
