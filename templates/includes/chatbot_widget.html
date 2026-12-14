@@ -585,7 +585,8 @@
     }
 
     // ===== RENDER MESSAGES =====
-    function renderMessage(role, text, suggestions, timestamp) {
+    function renderMessage(role, text, suggestions, timestamp, quickReplies = []) {
+      messagesEl.querySelector?.('.vendora-chat-quick-replies')?.remove();
       const bubble = document.createElement("div");
       bubble.className = "vendora-chat-bubble " + role;
 
@@ -624,7 +625,7 @@
           const link = document.createElement("a");
           const productUrl = typeof item.url === 'string' && /^\/products\/detail\/[a-zA-Z0-9_-]+\/$/.test(item.url) ? item.url : '#';
           link.href = productUrl;
-          link.textContent = "View Product →";
+          link.textContent = item.in_stock === false ? "View listing →" : "View product →";
           link.target = "_blank";
           link.rel = "noopener noreferrer";
           link.className = "product-link";
@@ -647,6 +648,24 @@
         messagesEl.appendChild(list);
       }
 
+      if (role === "bot" && Array.isArray(quickReplies) && quickReplies.length) {
+        const choices = document.createElement('div');
+        choices.className = 'vendora-chat-quick-replies d-flex flex-wrap gap-2 px-2 mb-2';
+        for (const choice of quickReplies.slice(0, 3)) {
+          if (typeof choice !== 'string' || !choice.trim() || choice.length > 80) continue;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn btn-sm btn-outline-primary rounded-pill';
+          button.textContent = choice;
+          button.addEventListener('click', () => {
+            if (isProcessing || !isLoggedIn) return;
+            inputEl.value = choice;
+            sendMessage();
+          });
+          choices.appendChild(button);
+        }
+        messagesEl.appendChild(choices);
+      }
       messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
@@ -676,12 +695,13 @@
       if (history.length === 0) {
         renderMessage(
           "bot",
-          "👋 Hi! I'm your Vendora shopping assistant.\n\nI can help you find products, show you categories, and recommend trending items.\n\nTry asking:\n• 'show me laptops'\n• 'what are your categories'\n• 'trending products'"
+          "Hi! What are you shopping for today? If you’re still deciding, tell me what you need it for and I’ll help you narrow it down."
         );
         return;
       }
-      history.forEach((entry) => {
-        renderMessage(entry.role, entry.text, entry.suggestions || [], entry.timestamp);
+      history.forEach((entry, index) => {
+        renderMessage(entry.role, entry.text, entry.suggestions || [], entry.timestamp,
+          index === history.length - 1 ? entry.quickReplies : []);
       });
     }
 
@@ -747,16 +767,18 @@
           throw new Error('The assistant returned an empty response. Please try again.');
         }
         const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
+        const quickReplies = Array.isArray(data.quick_replies) ? data.quick_replies : [];
 
         // Save bot response
         history.push({
           role: "bot",
           text: replyText,
           suggestions: suggestions,
+          quickReplies: quickReplies,
           timestamp: Date.now()
         });
         saveChatHistory(history);
-        renderMessage("bot", replyText, suggestions);
+        renderMessage("bot", replyText, suggestions, undefined, quickReplies);
 
         updateStatus('Online - Ready to help', 'online');
 

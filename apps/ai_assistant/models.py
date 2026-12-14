@@ -111,3 +111,32 @@ class SellerProductDraftImage(models.Model):
             models.UniqueConstraint(fields=['draft', 'position'], name='unique_ai_draft_image_position'),
             models.UniqueConstraint(fields=['draft'], condition=models.Q(is_primary=True), name='unique_ai_draft_primary_image'),
         ]
+
+
+class UserChatPreference(models.Model):
+    """Track user preferences for personalization"""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='chat_preferences')
+    category = models.CharField(max_length=100, blank=True, null=True)
+    keyword = models.CharField(max_length=200, blank=True, null=True)
+    viewed_products = models.ManyToManyField(Product, blank=True, related_name='viewed_by')
+    interest_score = models.FloatField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'user_chat_preferences'
+        indexes = [
+            models.Index(fields=['user', 'category'], name='user_chat_p_user_id_bb138b_idx'),
+            models.Index(fields=['user', 'keyword'], name='user_chat_p_user_id_5a1bf3_idx'),
+        ]
+
+class UserRecommendation(models.Model):
+    """Store product recommendations for users"""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='recommendations')
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='recommended_to')
+    reason = models.CharField(max_length=255, blank=True)
+    clicked = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'user_recommendations'

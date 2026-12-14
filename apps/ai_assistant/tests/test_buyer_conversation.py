@@ -129,13 +129,213 @@ class BuyerConversationTests(TestCase):
         ProductReview.objects.create(product=self.black,user=self.user,rating=5,title='One review',comment='Reviewed')
         self.assertEqual(retrieve_products({},sort='rating')[0].pk,self.black.pk)
 
-    def test_inactive_owner_unpublished_and_zero_stock_digital_are_not_purchasable(self):
+    def test_visibility_matches_storefront_and_default_recommendations_require_stock(self):
         from apps.ai_assistant.services.product_retrieval import retrieve_products
         self.black.is_active=False;self.black.save()
         self.blue.stock_quantity=0;self.blue.is_digital=True;self.blue.save()
         self.assertEqual([p.pk for p in retrieve_products({'max_usd':'80'})],[])
         self.company.is_active=False;self.company.save()
-        self.assertEqual(retrieve_products({}),[])
+        self.assertEqual([p.pk for p in retrieve_products({})], [self.expensive.pk])
+        detail = self.client.get(reverse('products:detail', kwargs={'slug': self.expensive.slug}))
+        self.assertEqual(detail.status_code, 200)
+
+    def test_parent_category_includes_descendants_and_unrated_listings(self):
+        parent = Category.objects.create(name='Sportswear')
+        self.category.parent = parent
+        self.category.save(update_fields=['parent'])
+        turn = self.turn({'intent': 'search', 'category': parent.name, 'query': parent.name},
+                         message='Show me Sportswear under $80')
+        self.assertEqual([card['id'] for card in turn.json()['suggestions']], [self.black.pk, self.blue.pk])
+        self.assertEqual(turn.json()['suggestions'][0]['rating_label'], 'Unrated')
+
+    def test_visible_exact_listing_is_not_filtered_by_model_invented_ranking_or_category(self):
+        self.company.is_active = False
+        self.company.save(update_fields=['is_active'])
+        other = Category.objects.create(name='Furniture')
+        result = self.turn({'intent': 'search', 'query': 'running shoes', 'sort': 'rating',
+                            'category': other.name, 'max_price': '1'},
+                           message='Find Blue Running Shoes').json()
+        self.assertEqual([card['id'] for card in result['suggestions']], [self.blue.pk])
+        self.assertEqual(result['suggestions'][0]['rating_label'], 'Unrated')
+
+    def test_explicit_rating_sort_keeps_unrated_in_ordinary_search(self):
+        result = self.turn({'intent': 'search', 'query': 'running shoes', 'sort': 'rating'},
+                           message='Show me running shoes sorted by rating').json()
+        self.assertEqual(len(result['suggestions']), 3)
+
+    def test_catalog_list_color_model_and_availability_follow_the_shoppers_turn(self):
+        bags = Category.objects.create(name='Bags')
+        wallet = Product.objects.create(company=self.company, category=bags, name='Bag Model 100',
+                                        price='10', stock_quantity=2, description='A day bag.')
+        travel = Product.objects.create(company=self.company, category=bags, name='Bag Model 184',
+                                        price='20', stock_quantity=3, description='A travel bag.')
+        misleading = {'intent': 'search', 'query': 'Running Shoes'}
+
+        for message in ('give me the list..', 'can you show me the list', 'show me the category'):
+            answer = self.turn(misleading, message=message).json()
+            self.assertIn('shop categories', answer['response'])
+            self.assertIn('Bags', answer['quick_replies'])
+        listed = self.turn(misleading, message='bags').json()
+        self.assertEqual([item['id'] for item in listed['suggestions']], [wallet.pk, travel.pk])
+
+        answer = self.turn(misleading, message='any bag available in black color').json()
+        self.assertEqual(answer['suggestions'], [])
+        self.assertIn('marked black', answer['response'])
+
+        answer = self.turn(misleading, message='what is the bag model').json()
+        self.assertIn('Bag Model 100', answer['response'])
+        self.assertIn('Bag Model 184', answer['response'])
+
+        answer = self.turn(misleading, message='is there any bag model 184 available?').json()
+        self.assertEqual([item['id'] for item in answer['suggestions']], [travel.pk])
+        self.assertIn('Bag Model 184 is in stock', answer['response'])
+
+        answer = self.turn(misleading, message='are you dumb?').json()
+        self.assertIn('Bag Model 184 is in stock', answer['response'])
+        self.model.assert_not_called()
+
+    def test_color_request_can_include_a_listing_already_shown(self):
+        self.turn({'intent': 'search', 'query': 'running shoes'}, message='Show me running shoes')
+        answer = self.turn({'intent': 'refine', 'exclude_previous': True},
+                           message='any running shoes available in black color').json()
+        self.assertEqual([item['id'] for item in answer['suggestions']], [self.black.pk])
+
+    def test_named_stock_checks_include_out_of_stock_and_exclude_unrelated_listings(self):
+        bag = Product.objects.create(company=self.company, category=self.category, name='Bag Model 184',
+                                     price='50', stock_quantity=0, description='A travel bag.')
+        answer = self.turn({'intent': 'search'}, message='is there any bag model 184 available?').json()
+        self.assertEqual([item['id'] for item in answer['suggestions']], [bag.pk])
+        self.assertIn('out of stock', answer['response'])
+        answer = self.turn({'intent': 'search'}, message='is there any bag model 999 available?').json()
+        self.assertEqual(answer['suggestions'], [])
+        self.assertIn('bag model 999', answer['response'])
+
+    def test_trending_confirmation_and_new_bag_search_do_not_require_reviews(self):
+        bags = Category.objects.create(name='Bags')
+        bag = Product.objects.create(company=self.company, category=bags, name='Canvas Tote Bag',
+                                     price=30, stock_quantity=2, description='Canvas bag.')
+        bad_plan = {'intent': 'top_rated', 'query': 'running shoes', 'sort': 'rating'}
+        trending = self.turn(bad_plan, message='can you show me you trending products').json()
+        self.assertIn('recorded sales', trending['response'])
+        self.assertEqual(trending['suggestions'][0]['id'], self.blue.pk)
+        self.assertEqual(trending['suggestions'][0]['rating_label'], 'Unrated')
+        confirmation = self.turn(bad_plan, message='yes show me').json()
+        self.assertTrue(confirmation['suggestions'])
+        self.assertNotIn('approved reviews', confirmation['response'])
+        search = self.turn(bad_plan, message='show me bags').json()
+        self.assertEqual([card['id'] for card in search['suggestions']], [bag.pk])
+        self.assertEqual(search['suggestions'][0]['rating_label'], 'Unrated')
+
+    def test_confirming_unranked_offer_keeps_the_original_budget_and_category(self):
+        first = self.turn({'intent': 'top_rated'}, message='Show me top rated Running Shoes under $70').json()
+        self.assertEqual(first['suggestions'], [])
+        self.assertTrue(self.state()['offered_unranked'])
+        answer = self.turn({'intent': 'top_rated'}, message='yes show me').json()
+        self.assertEqual([card['id'] for card in answer['suggestions']], [self.black.pk])
+        self.assertEqual(self.state()['constraints']['max_usd'], '70')
+        self.assertEqual(self.state()['constraints']['category'], self.category.name)
+        self.model.assert_called_once()
+
+    def test_guided_browse_asks_one_question_at_a_time_and_uses_bare_budget(self):
+        bags = Category.objects.create(name='Bags')
+        messenger = Product.objects.create(company=self.company, category=bags, name='Travel Messenger Bag',
+                                           price='45', stock_quantity=2, description='Carry-on messenger bag for travel.')
+        Product.objects.create(company=self.company, category=bags, name='Premium Travel Bag',
+                               price='90', stock_quantity=2, description='Travel bag.')
+        first = self.turn({'intent': 'search', 'query': 'bag', 'clarify_for': 'use_case'},
+                          message='Help me choose a bag').json()
+        self.assertEqual(first['response'], 'What will you mainly use it for?')
+        self.assertEqual(first['suggestions'], [])
+        second = self.turn({'intent': 'refine'}, message='I need it for travel').json()
+        self.assertEqual(second['response'], 'What’s the most you’d like to spend?')
+        self.assertIn('No set budget', second['quick_replies'])
+        third = self.turn({'intent': 'refine'}, message='50').json()
+        self.assertEqual([card['id'] for card in third['suggestions']], [messenger.pk])
+        self.assertIn('within your budget', third['response'])
+        self.assertEqual(self.state()['constraints']['max_usd'], '50')
+
+    def test_vague_gift_request_preserves_budget_when_shopper_supplies_type(self):
+        first = self.turn({'intent': 'clarify', 'clarify_for': 'product'},
+                          message='I need a gift for my sister under $70').json()
+        self.assertEqual(first['response'], 'What kind of product are you looking for?')
+        final = self.turn({'intent': 'search', 'category': self.category.name}, message='Running Shoes').json()
+        self.assertEqual([card['id'] for card in final['suggestions']], [self.black.pk])
+        self.assertEqual(self.state()['constraints']['max_usd'], '70')
+
+    def test_explicit_required_feature_is_kept_during_guidance(self):
+        self.black.description = 'Running shoes with a rubber sole.'
+        self.black.save(update_fields=['description'])
+        start = self.turn({'intent': 'search', 'category': self.category.name, 'clarify_for': 'budget'},
+                          message='Help me choose running shoes with a rubber sole for walking').json()
+        self.assertEqual(start['response'], 'What’s the most you’d like to spend?')
+        final = self.turn({'intent': 'refine'}, message='No set budget').json()
+        self.assertEqual([card['id'] for card in final['suggestions']], [self.black.pk])
+
+    def test_fresh_browse_drops_budget_but_bare_retry_keeps_previous_request(self):
+        failed = self.turn({'intent': 'search', 'query': 'running shoes'}, message='Running shoes under $50')
+        self.assertEqual(failed.json()['suggestions'], [])
+        self.assertIn('price range', failed.json()['response'])
+        self.black.price = Decimal('49.00')
+        self.black.save(update_fields=['price'])
+        retry = self.turn({'intent': 'search', 'query': 'running shoes'}, message='?')
+        self.assertEqual([card['id'] for card in retry.json()['suggestions']], [self.black.pk])
+        self.assertIn('under $50', self.model.call_args.args[1]['message'])
+        browse = self.turn({'intent': 'search', 'query': 'running shoes'}, message='Show me running shoes')
+        self.assertEqual(len(browse.json()['suggestions']), 3)
+        self.assertNotIn('max_usd', self.state()['constraints'])
+
+    def test_offline_budget_phrase_excludes_exact_upper_boundary(self):
+        from apps.ai_assistant.services.ollama_client import OllamaClientError
+
+        self.model.side_effect = OllamaClientError('offline')
+        result = self.client.post(reverse('ai_assistant:chat'),
+                                  json.dumps({'message': 'Show me Running Shoes under $75.'}),
+                                  content_type='application/json').json()
+        self.assertEqual([card['id'] for card in result['suggestions']], [self.black.pk])
+
+    def test_pronoun_checks_current_availability_even_if_model_starts_new_search(self):
+        self.turn({'intent': 'search', 'query': 'Black Running Shoes'}, message='Find Black Running Shoes')
+        self.black.stock_quantity = 0
+        self.black.save(update_fields=['stock_quantity'])
+        result = self.turn({'intent': 'search', 'query': 'Blue Running Shoes'},
+                           message='Is it in stock?').json()
+        self.assertEqual(result['suggestions'][0]['id'], self.black.pk)
+        self.assertIn('Out of stock', result['response'])
+
+    def test_cheaper_followup_on_named_product_preserves_category(self):
+        self.turn({'intent': 'search', 'query': 'Blue Running Shoes'}, message='Find Blue Running Shoes under $80')
+        result = self.turn({'intent': 'refine'}, message='Cheaper ones in the same category').json()
+        self.assertEqual([card['id'] for card in result['suggestions']], [self.black.pk])
+
+    def test_named_out_of_stock_listing_has_only_in_stock_alternatives_within_budget(self):
+        self.black.stock_quantity = 0
+        self.black.save(update_fields=['stock_quantity'])
+        result = self.turn({'intent': 'search', 'query': 'Black Running Shoes'},
+                           message='Find Black Running Shoes under $80').json()
+        self.assertEqual([card['id'] for card in result['suggestions']], [self.black.pk, self.blue.pk])
+        self.assertFalse(result['suggestions'][0]['in_stock'])
+        self.assertIn('In-stock alternatives', result['response'])
+
+    def test_feedback_resolves_listing_and_uses_bounded_approved_anonymous_sample(self):
+        for index, comment in enumerate(('The fit felt right and the material was soft.',
+                                         'The fit was snug.', 'Private unapproved complaint.')):
+            buyer = User.objects.create_user(f'feedback-{index}@example.test', 'pass')
+            ProductReview.objects.create(product=self.black, user=buyer, rating=4, title='Feedback',
+                                         comment=comment, is_approved=index < 2)
+        self.turn({'intent': 'search', 'query': 'Black Running Shoes'}, message='Find Black Running Shoes')
+        result = self.turn({'intent': 'feedback'}, message='What do buyers say about it?').json()
+        self.assertEqual([card['id'] for card in result['suggestions']], [self.black.pk])
+        self.assertIn('fit and sizing (2 reviews)', result['response'])
+        self.assertIn('Mentioned once: build and materials', result['response'])
+        self.assertNotIn('Private unapproved', result['response'])
+        self.assertNotIn('example.test', result['response'])
+        self.assertNotIn('snug', str(self.model.call_args.args[1]))
+
+    def test_named_comparison_can_start_a_conversation(self):
+        result = self.turn({'intent': 'compare', 'sort': 'price_asc'},
+                           message='Compare Black Running Shoes and Blue Running Shoes').json()
+        self.assertEqual([card['id'] for card in result['suggestions']], [self.black.pk, self.blue.pk])
+        self.assertIn('$ 15.00 USD less', result['response'])
 
     def test_same_user_separate_session_cannot_load_server_history(self):
         from django.test import Client
@@ -157,7 +357,8 @@ class BuyerConversationTests(TestCase):
             self.black.price=Decimal('64');self.black.save()
             return BuyerPlan(intent='search',query='running shoes')
         self.model.side_effect=model
-        response=self.client.post(reverse('ai_assistant:chat'),json.dumps({'message':'running shoes'}),content_type='application/json').json()
+        response=self.client.post(reverse('ai_assistant:chat'),json.dumps({'message':'I am shopping for running shoes'}),content_type='application/json').json()
+        self.model.assert_called_once()
         self.assertNotIn('$60',response['response'])
         self.assertEqual(response['suggestions'][0]['price'],'64.00')
 

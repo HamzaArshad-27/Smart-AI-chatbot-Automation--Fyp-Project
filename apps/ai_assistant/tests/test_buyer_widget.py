@@ -35,7 +35,7 @@ class BrowserBuyerFlowTests(StaticLiveServerTestCase):
                 company=owner.company_profile, category=category, name=f'Travel Bag {index + 1}',
                 price=Decimal(amount), description='Carry bag.', stock_quantity=index + 1,
             ))
-        ProductReview.objects.create(product=products[1], user=buyer, title='Good', comment='Review', rating=5, is_approved=True)
+        ProductReview.objects.create(product=products[1], user=buyer, title='Good', comment='The fabric feels sturdy.', rating=5, is_approved=True)
         for index in range(3):
             reviewer = User.objects.create_user(f'browser-reviewer-{index}@example.test', 'pass')
             ProductReview.objects.create(product=products[0], user=reviewer, title='Fine', comment='Review', rating=3, is_approved=True)
@@ -56,6 +56,14 @@ class BrowserBuyerFlowTests(StaticLiveServerTestCase):
                 {'message': 'Is the second one cheaper than the first?', 'expected': 'Travel Bag 2 has the lowest price', 'urls': [urls[1], urls[0]]},
                 {'message': 'Which is better rated?', 'expected': 'Travel Bag 2 has the highest approved average', 'urls': [urls[1], urls[0]]},
                 {'message': 'Show me an in-stock alternative', 'expected': 'matching listings', 'urls': [urls[4]]},
+                {'message': 'Reviews for Travel Bag 2', 'expected': 'The fabric feels sturdy.', 'urls': [urls[1]]},
+                {'message': 'Help me choose a travel bag', 'expected': 'What will you mainly use it for?', 'urls': []},
+                {'message': 'I need it for travel', 'expected': 'What’s the most you’d like to spend?', 'urls': []},
+                {'quickReply': 'No set budget', 'expected': 'Here are a few options to start with.', 'urls': urls[:4]},
+                {'message': 'give me the list..', 'expected': 'Travel Bags', 'urls': []},
+                {'message': 'any travel bag available in black color', 'expected': 'marked black', 'urls': []},
+                {'message': 'what is the travel bag model', 'expected': 'The listings are Travel Bag 1', 'urls': urls[:4]},
+                {'message': 'is there any Travel Bag 2 available?', 'expected': 'Yes, Travel Bag 2 is in stock', 'urls': [urls[1]]},
             ],
             'products': {url: {'name': product.name, 'price': f'$ {product.price:,.2f} USD',
                                'rating': ratings.get(index, 'Unrated'),
@@ -68,7 +76,7 @@ class BrowserBuyerFlowTests(StaticLiveServerTestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         print(result.stdout)
-        self.assertEqual(model.call_count, 4)
+        self.assertEqual(model.call_count, 5)
         for url in urls:
             self.assertEqual(self.client.get(url).status_code, 200)
 
@@ -119,7 +127,7 @@ class WidgetResponseTests(SimpleTestCase):
         node=shutil.which('node')
         if not node:self.skipTest('Node is required for widget execution tests')
         source=(settings.BASE_DIR/'templates/includes/chatbot_widget.html').read_text(encoding='utf-8')
-        function='function renderMessage(role, text, suggestions, timestamp) {'+source.split('    function renderMessage(role, text, suggestions, timestamp) {',1)[1].split('    function renderTyping() {',1)[0]
+        function = 'function renderMessage(' + source.split('    function renderMessage(', 1)[1].split('    function renderTyping() {', 1)[0]
         harness=r'''
 const assert=require('assert');
 class Element { constructor(tag){this.tag=tag;this.children=[];this.style={};this.textContent='';this.scrollHeight=0;} appendChild(child){this.children.push(child);} }

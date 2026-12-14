@@ -74,10 +74,20 @@ async function run() {
       const ready = await js("document.getElementById('vendoraChatSend').disabled === false");
       assert.equal(ready, true);
       const started = performance.now();
-      await js(`(() => {
-        document.getElementById('vendoraChatInput').value = ${JSON.stringify(turn.message)};
-        document.getElementById('vendoraChatSend').click();
-      })()`);
+      if (turn.quickReply) {
+        assert.equal(await js(`(() => {
+          const choices = [...document.querySelectorAll('.vendora-chat-quick-replies button')];
+          const choice = choices.find(button => button.textContent === ${JSON.stringify(turn.quickReply)});
+          if (!choice) return false;
+          choice.click();
+          return true;
+        })()`), true);
+      } else {
+        await js(`(() => {
+          document.getElementById('vendoraChatInput').value = ${JSON.stringify(turn.message)};
+          document.getElementById('vendoraChatSend').click();
+        })()`);
+      }
       const answer = await until(() => js(`(() => {
         const messages = document.querySelectorAll('.vendora-chat-bubble.bot');
         if (messages.length < ${index + 2} || document.getElementById('vendoraChatSend').disabled) return null;

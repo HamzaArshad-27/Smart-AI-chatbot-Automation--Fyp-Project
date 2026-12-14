@@ -106,7 +106,8 @@
       const item = draft.extracted_data[field];
       if (item?.value) {
         const p = document.createElement('p');
-        p.textContent = `${field.replaceAll('_', ' ')}: ${item.value} (${item.source || 'vlm'}, ${Math.round(item.confidence * 100)}% confidence)`;
+        const source = {ocr: 'local OCR', vlm_label: 'visible label', fusion: 'matching label readings', vlm: 'local vision'};
+        p.textContent = `${field.replaceAll('_', ' ')}: ${item.value} (${source[item.source] || 'image evidence'})`;
         evidence.appendChild(p);
       }
     }
