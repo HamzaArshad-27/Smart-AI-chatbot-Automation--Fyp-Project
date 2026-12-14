@@ -7,6 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.mail import send_mail
 from django.utils import timezone
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.db import IntegrityError
@@ -116,6 +117,18 @@ Vendora Team
         logger.error(f"Failed to send email to {user.email}: {str(e)}")
         print(f"Email sending failed: {str(e)}")
         return False
+
+def get_redirect_url(user):
+    """Get the appropriate redirect URL based on user role."""
+    role_redirects = {
+        'admin': 'dashboard:admin',
+        'company': 'dashboard:company',
+        'seller': 'dashboard:seller',
+        'retailer': 'dashboard:retailer',
+        'customer': 'dashboard:customer',
+    }
+    return reverse(role_redirects.get(user.role, 'dashboard:index'))
+
 
 def create_company_profile(user, form_data=None):
     """Create or get company profile for a user"""
@@ -404,7 +417,7 @@ def login_view(request):
                 
                 messages.success(request, f'👋 Welcome back, {user.get_full_name() or user.email}!')
                 
-                # Honor a safe return URL, otherwise open the storefront.
+                # Honor a safe return URL, otherwise open the user's dashboard.
                 next_url = request.GET.get('next', '')
                 if next_url and url_has_allowed_host_and_scheme(
                     next_url,
@@ -412,7 +425,7 @@ def login_view(request):
                     require_https=request.is_secure(),
                 ):
                     return redirect(next_url)
-                return redirect('core:home')
+                return redirect(get_redirect_url(user))
             else:
                 messages.error(request, '❌ Invalid email or password.')
     else:
