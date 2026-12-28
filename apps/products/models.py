@@ -35,6 +35,9 @@ class Product(models.Model):
     
     description = models.TextField()
     short_description = models.CharField(max_length=500, blank=True)
+    seo_title = models.CharField(max_length=70, blank=True)
+    seo_description = models.CharField(max_length=160, blank=True)
+    attributes = models.JSONField(default=dict, blank=True)
     
     price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
     compare_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)

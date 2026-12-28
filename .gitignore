@@ -1,4 +1,7 @@
-venv/
+.env
 .venv/
 venv/
-.venv/
+**/__pycache__/
+*.pyc
+private_uploads/
+staticfiles/

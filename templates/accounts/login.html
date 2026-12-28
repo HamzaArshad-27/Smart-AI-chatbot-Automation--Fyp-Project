@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load crispy_forms_tags %}
+{% load static %}
 
 {% block title %}Welcome Back — Sign in to Vendora{% endblock %}
 
@@ -385,6 +386,7 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/accounts/login.js' %}"></script>
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         // Toggle password field visibility
@@ -443,7 +445,7 @@
                     </div>
                     
                     <div class="form-modern">
-                        <form method="post" novalidate>
+                        <form id="login-form" method="post" novalidate>
                             {% csrf_token %}
                             
                             {{ form.email|as_crispy_field }}

@@ -1,0 +1,36 @@
+flowchart TB
+    Users["Customer / Retailer / Seller / Company / Admin"] --> Browser["Browser UI<br/>Django templates, Bootstrap, JavaScript"]
+    Browser --> Entry["Django request layer<br/>Sessions, authentication, CSRF, role checks"]
+    Entry --> URLs["vendora/urls.py"]
+
+    subgraph App["Existing Vendora Django application"]
+        URLs --> Accounts["accounts<br/>Users, login, OTP, approval"]
+        URLs --> Companies["companies<br/>Companies and employee sellers"]
+        URLs --> Products["products<br/>Catalog, categories, images, reviews, wishlist"]
+        URLs --> Cart["cart<br/>Shopping carts and cart items"]
+        URLs --> Orders["orders<br/>Checkout, orders, receipts and status"]
+        URLs --> Dashboard["dashboard<br/>Role-specific management views"]
+        URLs --> Reports["reports<br/>Reporting and exports"]
+        URLs --> Core["core<br/>Storefront and configured currency rates"]
+        URLs --> AI["ai_assistant<br/>Buyer and seller LangGraph flows"]
+        Accounts --> ORM["Django ORM / application services"]
+        Companies --> ORM
+        Products --> ORM
+        Cart --> ORM
+        Orders --> ORM
+        Dashboard --> ORM
+        Reports --> ORM
+        Core --> ORM
+        AI --> ORM
+    end
+
+    ORM --> DB[("PostgreSQL<br/>Business data, chat history, drafts and sessions")]
+    Browser --> Static["static/<br/>CSS, JavaScript and icons"]
+    Products --> Media["media/<br/>Product images and other uploaded files"]
+    Orders --> Media
+    AI --> Private["private_uploads/<br/>Protected AI draft images"]
+    AI --> Runtime["Local inference boundary<br/>Model checks, timeouts and concurrency limits"]
+    Runtime --> Ollama["Local Ollama<br/>Buyer text, description writing and vision"]
+    AI --> OCR["Local PaddleOCR<br/>Printed image text"]
+    Accounts -. "Email verification / recovery when enabled" .-> SMTP["Configured SMTP service"]
+    Config["Celery / Redis settings<br/>Not the active AI execution path"] -. "Configuration only" .-> App

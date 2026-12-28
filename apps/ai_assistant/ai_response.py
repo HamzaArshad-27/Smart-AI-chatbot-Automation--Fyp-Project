@@ -1,4 +1,4 @@
-# apps/ai_assistant/ai_response.py
+"""Legacy offline/static reply experiments; never imported by the buyer request path."""
 
 import json
 import random

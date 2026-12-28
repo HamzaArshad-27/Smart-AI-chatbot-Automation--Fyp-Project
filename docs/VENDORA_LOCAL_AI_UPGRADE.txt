@@ -1,0 +1,79 @@
+Vendora local AI upgrade
+========================
+
+Seller workflows
+----------------
+The existing product form and seller assistant use the same local vision evidence service. Uploads make one compact vision call. OCR starts disabled. When configured, a specific label-verification request can trigger one OCR pass, and both seller surfaces offer a separately bounded label-reading action. The original validated image is kept separately from the smaller inference copy.
+
+Image results are proposals. The assistant's Review product details form applies edited and cleared values to the owner-scoped draft. The standard form preserves entered and deliberately cleared values. In either form, apply reviewed facts, enter detailed factual observations one per line, and request a description preview. The text model chooses and orders reviewed sentences by ID. The application renders the text and requires explicit adoption. Review or change the description before saving. Long copy, short copy, SEO title and SEO description have independent fields. Existing save and publish actions remain explicit.
+
+Buyer workflow
+--------------
+The live chat route interprets each turn using one local structured planning call. Server-side retrieval and rendering supply every displayed catalog fact. A bounded catalog fallback handles common searches and follow-ups during model failure or contention. Chat state is scoped to an authenticated session and conversation ID. Reset clears the selected conversation.
+
+The public product list, detail API and buyer chat share Product.is_active as the listing visibility rule. Category browsing includes active descendants. Recommendations require positive stock, including for digital products, which matches checkout. A requested product or comparison can show an out-of-stock listing with its current availability. Approved reviews supply the average and count. The sales ranking uses positive cumulative net order units. Checkout increments that counter and the individual and bulk cancellation paths decrement it. The counter records order activity before payment or fulfillment.
+
+Provisioning and deployment
+---------------------------
+Provision model weights into the local Ollama installation before starting Vendora. The reference host already had qwen3-vl:4b-instruct, qwen3:4b and qwen3.5:4b. Run ollama list and ollama show MODEL to verify the tag and quantization. Set OLLAMA_BASE_URL=http://127.0.0.1:11434 and VLM_MODEL to your provisioned local Instruct tag. The example retains qwen3-vl:8b-instruct as the archive default. Provision that tag separately if selecting it. Set AI_VLM_MODEL_REVISION to the installed digest and update it if the tag changes. The buyer default follows SELLER_TEXT_MODEL and the sample uses qwen3:4b. Existing environment overrides take precedence.
+
+For fresh local provisioning with the reference models, run these once on the Ollama host:
+
+    ollama pull qwen3-vl:4b-instruct
+    ollama pull qwen3:4b
+
+Use OLLAMA_NO_CLOUD=1 on the local Ollama daemon. Restart Ollama after changing its environment. Set AI_CACHE_URL to a shared Redis instance for multi-worker Django deployments. Shared Redis coordinates inference slots, upload leases and conversation state. The default in-memory backend is per process. Shared Redis configuration uses the Redis dependency already in the repository.
+
+AI_IMAGE_BUDGET defaults to 65 seconds and the browser gives the server 10 additional seconds. Configure application server and proxy timeouts above the longest enabled browser operation, including the separate seller copy and buyer text budgets. The default OCR inference bound is 12 seconds. Set OCR_ENABLED=True only after provisioning both PP-OCR model directories. Provide OCR_DETECTION_MODEL_DIR and OCR_RECOGNITION_MODEL_DIR with the matching inference model and parameters. Enabled workers initialize OCR at startup. For a single host, use one Ollama inference slot and keep Ollama's own parallelism and queue bounded. A timed-out native operation retains its slot until it finishes.
+
+From an activated project virtual environment, run:
+
+    python -X utf8 -B manage.py check_local_product_ai
+    python -X utf8 -B manage.py check_local_product_ai --smoke-image --smoke-text
+    python -X utf8 -B manage.py check_local_product_ai --prepare-ocr
+    python -X utf8 -B manage.py test apps --settings=vendora.test_settings
+
+Use --smoke-image during deployment warm-up and check ollama ps for placement and residency. --prepare-ocr checks provisioned weights when OCR is enabled. For the optional full browser check, set VENDORA_TEST_BROWSER to a Chromium Edge or Chrome executable and use Node with built-in WebSocket support. The test starts an isolated Django database and a temporary headless profile.
+
+Measure a staging deployment through the authenticated seller route with scripts/benchmark_vendora_images.py. Set VENDORA_BENCH_SESSION and VENDORA_BENCH_CSRF in the benchmark shell from a disposable seller login. For repeated uncached uploads, set AI_IMAGE_CACHE_TTL=0 on the staging server. Record cold starts immediately after unloading the local model, and prime the cache before cache-hit runs. Use reviewed image files instead of relying on media filenames to establish expected content.
+
+    python -X utf8 -B scripts/benchmark_vendora_images.py --scenario warm-uncached --count 30 path/to/reviewed-product.jpg
+    python -X utf8 -B scripts/benchmark_vendora_images.py --scenario cache-hit --count 10 path/to/reviewed-product.jpg
+    python -X utf8 -B scripts/benchmark_local_ai.py --live --model qwen3:4b --isolated-api
+
+Reference measurements
+----------------------
+Measured on Windows 10 Pro build 19045, Intel Core i7-8850H, about 15.8 GiB RAM, Quadro P600 with 4096 MiB VRAM, and Ollama 0.40.21. The Q4_K_M vision model reported 53% CPU and 47% GPU placement with a 4096-token context. Reference Ollama settings reported 5-minute residency, automatic parallelism and model-count settings, a queue size of 512, and flash attention disabled. The app enforced its own single-slot limit. Cloud was enabled at the daemon during measurement. The app verified local model metadata and sent inference payloads to loopback.
+
+Reference tags and digests:
+  qwen3-vl:4b-instruct  84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318
+  qwen3:4b              359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7
+  qwen3.5:4b            d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04
+
+The baseline checkout already used a local buyer graph. Its seller path ran OCR and vision concurrently and attempted copy generation on upload. Three service-level runs on a cluttered marketplace photo took 266.19, 242.72 and 180.30 seconds. The baseline labelled the scene as a single product in all three runs. The evaluated image contained people and multiple objects despite its sunglasses filename, so those classifications do not count as correct product results. Vision took 102.5–127.5 seconds, OCR took 8.9–25.3 seconds in parallel, and the automatic copy stage added 75.2–140.1 seconds.
+
+On the new path, the same cluttered image produced three abstentions at 37.55, 17.88 and 21.83 seconds. An earlier compact prompt run with a 45-second budget returned an actionable HTTP 503 at 46.78 seconds. A clear charger produced editable proposals through the normal authenticated form endpoint at 53.74 seconds after loading, 24.83 seconds with resident weights, and 0.023 seconds on a cache hit. Each successful isolated form request used five queries. For the warm charger, generation took 24.4 seconds and prompt evaluation took 0.3 seconds. The charger had readable text, although a brand was not reliably proposed. The clear boots photo elicited a recognizable generic name internally but retained the model's unclear status and required review. Reducing the image edge to 448 pixels in an earlier probe also abstained on that photo.
+
+With two simultaneous sellers and a buyer, one seller received proposals in 26.58 seconds, one received a busy response in 2.04 seconds, and buyer fallback returned four eligible cards in 2.14 seconds. The buyer used seven queries in that run. The standalone provisioned OCR smoke initialized in 8.95 seconds and found two label blocks in 8.89 seconds. Explicit live listing-copy generation produced eight sentences and 120 words in 26.86 seconds.
+
+On a two-turn catalog search and follow-up, qwen3:4b took 24.98 and 11.75 seconds. Qwen3.5:4b took 29.03 and 16.08 seconds. Both selected the same eligible product set and resolved the comparison. One plan supplied price as an attribute, which the final renderer now handles through its canonical price field. The archive tinyllama model and 8B Instruct vision model were unavailable locally. Model switches reloaded weights on this host, so a long keep-alive setting should not be read as a residency guarantee.
+
+The successful warm image target of about 10 seconds at p50 and 15 seconds at p95 remains unmet on this host. The ordinary-image samples are too small to estimate a reliable distribution, and the 30-upload matched baseline and after matrix, full seller browser timing, and deployed Redis cross-worker test were not completed. Timing starts at Django test-client submission for the endpoint measurements, and excludes browser upload and render time. The separate Edge test exercised four buyer turns against an isolated live database with model failure forced and measured 65, 62, 69 and 64 ms from submission to rendering. The 24-case disposable PostgreSQL buyer suite passed its assertions, including the full-text retrieval path. PostgreSQL's test database teardown stalled in ProcSignalBarrier on this Windows run.
+
+A PostgreSQL 18.3 EXPLAIN ANALYZE on 3,000 disposable products returned 16 candidates in three ORM queries. The primary SQL statement took 84.3 ms. PostgreSQL scanned products, applied stock and budget before ranking, and used a top-N sort. The fixture had a single owner, one category and no reviews. The upgrade adds no search index based on that limited fixture.
+
+The isolated suite on the committed upgrade snapshot (90941cf70) reported 165 passes and one optional Edge test skipped. The Edge test passed separately. The seller JavaScript test also passed after the final source-label update.
+
+The development-server repair resolved application conflict markers and restored the affected virtual environment sources. The regular development server returned HTTP 200 for the homepage. The merge migration joins the seller draft and chat preference histories. Git still records the in-progress merge.
+
+Buyer catalog follow-up verification
+-------------------------------------
+The configured PostgreSQL database had 202 active storefront listings. The old chatbot admitted two. Its additional company-active predicate excluded the other 200, all of which were in stock. The storefront detail route for Dumbbells Model 200 was public, but a live qwen3.5:4b search returned zero cards. A subsequent replay also caught an unsolicited rating sort in the model's plan. Ordinary search now retains unrated listings, and explicit ranking requests apply the ranking filters. Buyer chat shares the storefront's active-product predicate and offers available products by default. Parent category filters include active descendants. Checkout still requires positive stock.
+
+After the fix, a transaction-scoped request to /ai/chat/ returned Dumbbells Model 200 first, with its PostgreSQL price of $14,727.00 USD, its in-stock status and its canonical detail URL. The named search and stock follow-up took about 12.9 and 15.8 seconds with the configured local model, with eight and nine endpoint SQL queries respectively. The probe used the running build's settings and rolled back the temporary session and chat history writes.
+
+The five-turn headless Edge test used the existing widget, an isolated Django database and simulated Ollama failure. It covered browsing, a price comparison, a rating follow-up, an available alternative and approved buyer feedback. Feedback is rendered from up to five recent approved written excerpts per listing. Repeated topics and one-off mentions are counted within that sample. The application does not send review text to a model for this feature. The bestseller ranking uses recorded net order units, and prices and price differences use the existing configured currency rates.
+
+Changed paths
+-------------
+Seller and shared inference are under apps/ai_assistant/services, apps/ai_assistant/seller_product_graph.py, apps/ai_assistant/seller_views.py and apps/products/ai_views.py. Browser changes are in the product form, dedicated assistant and buyer widget templates and scripts. Buyer planning and retrieval are in apps/ai_assistant/chatbot.py, graph.py and services/product_retrieval.py. Configuration, readiness checks, benchmarks and regression tests are included. The upgrade adds no model migrations.

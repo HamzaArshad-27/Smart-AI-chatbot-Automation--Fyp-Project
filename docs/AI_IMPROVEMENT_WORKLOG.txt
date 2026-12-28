@@ -1,0 +1,33 @@
+2026-11-16: existing repository investigation (before edits)
+
+Baseline: 120 isolated tests passed in 9.799 seconds. Existing working tree has
+many modified files from earlier tasks; none are reset. No AGENTS.md found.
+
+Seller request paths: products/ai/autofill -> extract_product_form -> LLMRouter
+-> parallel OCR/VLM -> deterministic fusion. Seller upload graph consumes the
+same router. VLM description maxLength=600 and instruction under 300 characters;
+full extraction accepts 10000. Cached draft images hold fused evidence. Seller
+text requests use revisions/leases; save/publish service is transactional and
+idempotent. Preview uses textContent and form fields are editable.
+
+Buyer: /ai/chat -> views.chat_api (customer/retailer only) -> chatbot.process_chat_message.
+The latter imports JSONTrainer, bypasses its instantiated LangGraph, uses canned
+regex replies, and caches answers by user/message for an hour. It can recommend
+static exported products absent from the live DB. Widget renders safe message
+text but assumes USD and trusts arbitrary suggestion URLs.
+
+Facts: Product + active category/company/seller; ProductReview.is_approved
+aggregates are authoritative. Product average_rating/total_reviews are refreshed
+only when a review is submitted, so moderation/deletion can leave them stale.
+Product.update_stock increases total_sold at order placement (not payment or
+delivery); cancellation paths reverse it. Treat as recorded net order units,
+never paid sales or time-based trending. Cart/checkout require stock_quantity>0
+even for is_digital: preserve this purchase rule; do not change checkout.
+Prices stored in USD; core.currency holds configured, non-live conversion rates.
+
+Preserve seller ownership, revision leases, private images, validation, CSRF,
+role routing, widget failure handling, and all existing tests. No production
+data writes/migrations, sample catalog inserts, or model downloads authorized
+implicitly. Installed tags include qwen3:4b and qwen3-vl:4b-instruct; qwen3.5
+tags are not installed. Baseline/new measurements and limitations recorded in
+the final implementation report.

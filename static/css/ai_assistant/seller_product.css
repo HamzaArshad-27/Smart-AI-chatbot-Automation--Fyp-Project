@@ -1,0 +1,25 @@
+.ai-product-shell { max-width: 1280px; margin: auto; }
+.ai-product-header { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 24px; }
+.ai-product-header h1 { font-size: 1.65rem; font-weight: 700; margin-bottom: 8px; }
+.ai-product-header p { color: #64748b; margin: 0; }
+.ai-product-columns { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(290px, 1fr); gap: 24px; }
+.ai-product-chat, .ai-product-review { background: white; border: 1px solid #e2e8f0; border-radius: 16px; padding: 22px; }
+.ai-product-messages { height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px; }
+.ai-product-bubble { background: #f1f5f9; padding: 14px 16px; border-radius: 14px; max-width: 92%; white-space: pre-wrap; overflow-wrap: anywhere; align-self: flex-start; }
+.ai-product-bubble.user { background: #eff6ff; border: 1px solid #dbeafe; align-self: flex-end; }
+.ai-product-bubble img { max-width: 220px; max-height: 180px; object-fit: contain; display: block; border-radius: 8px; }
+.ai-product-upload { display: flex; align-items: center; flex-direction: column; gap: 7px; border: 1px dashed #94a3b8; border-radius: 12px; margin: 16px 0; padding: 16px; cursor: pointer; color: #475569; text-align: center; }
+.ai-product-upload.dragging { background: #eff6ff; border-color: #2563eb; }
+.ai-product-upload small { font-size: .75rem; }
+.ai-product-composer { display: flex; gap: 8px; }
+.ai-product-composer input[type=text] { min-width: 0; flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; }
+.ai-product-status { font-size: .8rem; color: #64748b; margin: 12px 0 0; }
+.ai-product-selected { display: flex; gap: 12px; align-items: center; padding: 12px 0; }
+.ai-product-selected img { width: 64px; height: 64px; object-fit: contain; border-radius: 8px; }
+.ai-product-selected span { overflow-wrap: anywhere; flex: 1; }
+.ai-product-review h2 { font-size: 1.2rem; font-weight: 700; }
+.ai-product-draft-image { width: 100%; height: 180px; object-fit: contain; margin: 15px 0; }
+.ai-product-review dt { font-size: .78rem; color: #64748b; margin-top: 12px; }
+.ai-product-review dd { font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
+[hidden] { display: none !important; }
+@media (max-width: 900px) { .ai-product-columns { grid-template-columns: 1fr; } .ai-product-header { align-items: flex-start; } .ai-product-messages { height: 360px; } }

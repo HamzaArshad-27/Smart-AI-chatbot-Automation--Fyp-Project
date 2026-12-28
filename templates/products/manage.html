@@ -17,7 +17,10 @@
         <div>
             <p class="text-muted mb-0">Monitor and update your product inventory, pricing, and status</p>
         </div>
-        <div>
+        <div class="d-flex gap-2 flex-wrap">
+            {% if user.role == 'seller' %}
+            <a href="{% url 'ai_assistant:seller_assistant' %}" class="btn btn-outline-primary px-3 py-2 fw-semibold">Add Product with AI</a>
+            {% endif %}
             <a href="{% url 'products:create' %}" class="btn btn-primary d-flex align-items-center gap-2 px-3 py-2 fw-semibold shadow-sm">
                 <i class="fas fa-plus"></i> Add New Product
             </a>
