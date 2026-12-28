@@ -165,11 +165,45 @@ let currentView = 'grid';
         }
     }
     
-    function deleteProduct(productId) {
-        if (confirm('Delete this product? This action cannot be undone!')) {
-            window.location.href = `/products/delete/${productId}/`;
-        }
+async function deleteProduct(productId) {
+    if (!confirm('Are you sure you want to delete this product?')) {
+        return;
     }
+
+    try {
+        const response = await fetch(`/products/delete/${productId}/`, {
+            method: 'POST',
+            headers: {
+                'X-CSRFToken': getCookie('csrftoken'),
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            alert(data.message || 'Unable to delete product.');
+            return;
+        }
+
+        // Remove product from both grid and list views
+        document.querySelectorAll(`[data-product-id="${productId}"]`).forEach(item => {
+            item.remove();
+        });
+
+        // Remove from selected products
+        selectedProducts = selectedProducts.filter(id => id != productId);
+
+        updateBulkActions();
+        updateBulkActionsList();
+
+        console.log(data.message);
+
+    } catch (error) {
+        console.error('Delete error:', error);
+        alert('Something went wrong while deleting the product.');
+    }
+}
     
     function deleteSelected() {
         bulkDelete();

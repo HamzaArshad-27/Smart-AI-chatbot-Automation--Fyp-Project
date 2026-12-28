@@ -335,28 +335,51 @@ def product_edit(request, product_id):
     }
 
     return render(request, 'products/form.html', context)
-
 @login_required
 def product_delete(request, product_id):
-    """Delete product"""
+    """Delete product using AJAX or normal form submission."""
     product = get_object_or_404(Product, id=product_id)
-    
+
     # Check permission
-    if request.user.role == 'company' and product.company != request.user.company_profile:
+    if request.user.role == 'company':
+        if product.company != request.user.company_profile:
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return JsonResponse({'success': False, 'message': 'Permission denied.'}, status=403)
+
+            messages.error(request, 'You do not have permission to delete this product')
+            return redirect('products:manage')
+
+    elif request.user.role == 'seller':
+        if product.seller != request.user.seller_profile:
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return JsonResponse({'success': False, 'message': 'Permission denied.'}, status=403)
+
+            messages.error(request, 'You do not have permission to delete this product')
+            return redirect('products:manage')
+
+    else:
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'message': 'Permission denied.'}, status=403)
+
         messages.error(request, 'You do not have permission to delete this product')
-        return redirect('products:manage')
-    elif request.user.role == 'seller' and product.seller != request.user.seller_profile:
-        messages.error(request, 'You do not have permission to delete this product')
-        return redirect('products:manage')
-    
+        return redirect('dashboard:index')
+
     if request.method == 'POST':
         product_name = product.name
         product.delete()
+
+        # AJAX response
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({
+                'success': True,
+                'message': f'"{product_name}" deleted successfully!',
+                'product_id': product_id
+            })
+
         messages.success(request, f'Product "{product_name}" deleted successfully!')
         return redirect('products:manage')
-    
-    return render(request, 'products/delete.html', {'product': product})
 
+    return render(request, 'products/delete.html', {'product': product})
 @login_required
 def product_images(request, product_id):
     """Manage product images"""

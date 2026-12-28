@@ -7,12 +7,12 @@ from django.apps import apps
 from django.utils.text import slugify
 from django.db import transaction
 
-Product = apps.get_model("products", "Product")
-Category = apps.get_model("products", "Category")
-Company = apps.get_model("companies", "Company")
-User = apps.get_model("accounts", "User")
+Product = apps.get_model("apps.products", "Product")
+Category = apps.get_model("apps.products", "Category")
+Company = apps.get_model("apps.companies", "Company")
+User = apps.get_model("apps.accounts", "User")
 
-CSV_PATH = Path("vendora_moazjamil_pakistani_products_with_cars.csv")
+CSV_PATH = Path("vendora_additional_150_products.csv")
 
 category_mapping = {
     "Grocery & Fruits": "Grocery",
@@ -24,6 +24,8 @@ category_mapping = {
     "Beauty & Personal Care": "Beauty",
     "Stationery": "Books",
     "Automotive": "Automotive",
+    "Sports": "Sports",
+    "Books": "Books",
 }
 
 def to_bool(value):
@@ -38,8 +40,8 @@ company = Company.objects.get(user=company_user)
 with open(CSV_PATH, "r", encoding="utf-8-sig", newline="") as file:
     rows = list(csv.DictReader(file))
 
-if len(rows) != 105:
-    raise ValueError(f"Expected 105 CSV records, found {len(rows)}")
+if len(rows) != 150:
+    raise ValueError(f"Expected 150 CSV records, found {len(rows)}")
 
 category_cache = {}
 seen_skus = set()
