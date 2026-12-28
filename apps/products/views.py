@@ -340,24 +340,50 @@ def product_edit(request, product_id):
     context['attributes_form'] = attributes_form
     context['company'] = company
     return render(request, 'products/form.html', context)
+@login_required
 
 @login_required
 def product_delete(request, product_id):
-    """Delete product"""
+    """Delete product using AJAX or normal form submission."""
     product = get_object_or_404(Product, id=product_id)
-    
+
+    # Check permissions
     if not _can_manage_product(request.user, product):
-        messages.error(request, 'You do not have permission to delete this product')
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse(
+                {'success': False, 'message': 'Permission denied.'},
+                status=403
+            )
+
+        messages.error(
+            request,
+            'You do not have permission to delete this product'
+        )
         return redirect('dashboard:index')
-    
+
     if request.method == 'POST':
         product_name = product.name
         product.delete()
-        messages.success(request, f'Product "{product_name}" deleted successfully!')
+
+        # AJAX response
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({
+                'success': True,
+                'message': f'"{product_name}" deleted successfully!',
+                'product_id': product_id
+            })
+
+        messages.success(
+            request,
+            f'Product "{product_name}" deleted successfully!'
+        )
         return redirect('products:manage')
-    
-    return render(request, 'products/delete.html', {'product': product,
-        'seller': getattr(request.user, 'seller_profile', None), 'company': product.company})
+
+    return render(request, 'products/delete.html', {
+        'product': product,
+        'seller': getattr(request.user, 'seller_profile', None),
+        'company': product.company
+    })
 
 @login_required
 def product_images(request, product_id):

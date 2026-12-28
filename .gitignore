@@ -1,7 +1,8 @@
-.env
-.venv/
+# Python virtual environments
 venv/
-**/__pycache__/
-*.pyc
-private_uploads/
-staticfiles/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]

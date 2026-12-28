@@ -658,6 +658,39 @@
       justify-content: center;
     }
   }
+  .product-image-placeholder {
+      width: 100%;
+      height: 100%;
+      min-height: 100px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: #f8fafc;
+      color: #94a3b8;
+  }
+
+  .product-image-placeholder i {
+      font-size: 2rem;
+      
+  }
+  .hp-image-placeholder {
+    width: 100%;
+    height: 100%;
+    min-height: 180px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: #f8fafc;
+    color: #94a3b8;
+  }
+
+  .hp-image-placeholder i {
+      font-size: 2rem;
+  }
 </style>
 
 <div id="heroCarousel" class="carousel slide hero-carousel" data-bs-ride="carousel" data-bs-interval="4500">
@@ -870,9 +903,12 @@
           {% with img=product.images.all.0 %}
             {% if img %}
               <img src="{{ img.image.url }}" alt="{{ product.name }}">
-            {% else %}
-              <img src="https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=900&h=900&fit=crop" alt="{{ product.name }}">
-            {% endif %}
+{% else %}
+    <div class="product-image-placeholder">
+        <i class="fas fa-image"></i>
+        <span>Image unavailable</span>
+    </div>
+{% endif %}
           {% endwith %}
           <div class="recommend-overlay">
             <span class="recommend-price">${{ product.price }}</span>
@@ -882,16 +918,12 @@
         <div class="recommend-meta">
           <h4>{{ product.name }}</h4>
           <p>{{ product.category.name }}</p>
-          <div class="thumb-strip">
-            {% for image in product.images.all|slice:":4" %}
-              <img src="{{ image.image.url }}" alt="{{ product.name }} image {{ forloop.counter }}">
-            {% empty %}
-              <img src="https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=200&h=200&fit=crop" alt="thumb 1">
-              <img src="https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=200&h=200&fit=crop" alt="thumb 2">
-              <img src="https://images.unsplash.com/photo-1512436991641-6745cdb1723f?w=200&h=200&fit=crop" alt="thumb 3">
-              <img src="https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=200&h=200&fit=crop" alt="thumb 4">
-            {% endfor %}
-          </div>
+<div class="thumb-strip">
+    {% for image in product.images.all|slice:":4" %}
+        <img src="{{ image.image.url }}"
+             alt="{{ product.name }} image {{ forloop.counter }}">
+    {% endfor %}
+</div>
         </div>
       </article>
       {% empty %}
@@ -904,12 +936,12 @@
         <div class="recommend-meta">
           <h4>Signature essentials</h4>
           <p>Featured collection</p>
-          <div class="thumb-strip">
-            <img src="https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=200&h=200&fit=crop" alt="thumb 1">
-            <img src="https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=200&h=200&fit=crop" alt="thumb 2">
-            <img src="https://images.unsplash.com/photo-1512436991641-6745cdb1723f?w=200&h=200&fit=crop" alt="thumb 3">
-            <img src="https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=200&h=200&fit=crop" alt="thumb 4">
-          </div>
+<div class="thumb-strip">
+    {% for image in product.images.all|slice:":4" %}
+        <img src="{{ image.image.url }}"
+             alt="{{ product.name }} image {{ forloop.counter }}">
+    {% endfor %}
+</div>
         </div>
       </article>
       {% endfor %}
@@ -944,9 +976,12 @@
               <a href="{% url 'products:detail' product.slug %}">
                 {% if img %}
                   <img src="{{ img.image.url }}" alt="{{ product.name }}" loading="lazy">
-                {% else %}
-                  <img src="https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=400&h=300&fit=crop" alt="{{ product.name }}" loading="lazy">
-                {% endif %}
+{% else %}
+  <div class="hp-image-placeholder">
+    <i class="fas fa-image"></i>
+    <span>Image unavailable</span>
+  </div>
+{% endif %}
               </a>
               {% endwith %}
               {% if product.compare_price %}<span class="hp-badge">-{{ product.discount_percentage }}%</span>{% endif %}
@@ -1061,14 +1096,19 @@
   }
 
   function buildCard(p) {
-    const img = p.image || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=400&h=300&fit=crop';
+    const img = p.image
+  ? `<img src="${p.image}" alt="${p.name}" loading="lazy">`
+  : `<div class="hp-image-placeholder">
+       <i class="fas fa-image"></i>
+       <span>Image unavailable</span>
+     </div>`;
     const disc = p.discount_percentage ? `<span class="hp-badge">-${p.discount_percentage}%</span>` : '';
     const old = p.compare_price ? `<span class="hp-old-price">${fmt(p.compare_price)}</span>` : '';
     return `
       <div class="col-sm-6 col-md-4 col-lg-3">
         <div class="home-product-card">
           <div class="hp-img">
-            <a href="/products/detail/${p.slug}/"><img src="${img}" alt="${p.name}" loading="lazy"></a>
+            <a href="/products/detail/${p.slug}/">${img}</a>
             ${disc}
           </div>
           <div class="hp-body">
