@@ -7,10 +7,10 @@ from django.apps import apps
 from django.utils.text import slugify
 from django.db import transaction
 
-Product = apps.get_model("apps.products", "Product")
-Category = apps.get_model("apps.products", "Category")
-Company = apps.get_model("apps.companies", "Company")
-User = apps.get_model("apps.accounts", "User")
+Product = apps.get_model("products", "Product")
+Category = apps.get_model("products", "Category")
+Company = apps.get_model("companies", "Company")
+User = apps.get_model("accounts", "User")
 
 CSV_PATH = Path("vendora_additional_150_products.csv")
 
