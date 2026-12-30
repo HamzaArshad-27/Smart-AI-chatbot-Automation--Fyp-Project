@@ -72,7 +72,7 @@ def assistant_page(request):
     return render(request, 'ai_assistant/seller_product_assistant.html', {
         'seller': request.user.seller_profile, 'max_image_mb': settings.AI_PRODUCT_MAX_IMAGE_MB,
         'ocr_enabled': settings.OCR_ENABLED,
-        'image_timeout': settings.AI_IMAGE_BUDGET + 10,
+        'image_timeout': settings.AI_IMAGE_BUDGET + settings.SELLER_DESCRIPTION_TIMEOUT + 10,
     })
 
 

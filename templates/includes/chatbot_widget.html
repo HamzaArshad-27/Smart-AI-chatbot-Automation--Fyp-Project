@@ -1,3 +1,4 @@
+{% load static %}
 <style>
   /* ===== BASE STYLES ===== */
   .vendora-chatbot {
@@ -29,12 +30,164 @@
     box-shadow: 0 8px 25px rgba(37, 99, 235, 0.5);
   }
 
+  .vendora-chatbot--jini {
+    --jini-inset: 16px;
+    right: calc(var(--jini-inset) + env(safe-area-inset-right));
+    bottom: calc(var(--jini-inset) + env(safe-area-inset-bottom));
+  }
+
+  .jini-launcher, .jini-launcher:hover {
+    position: relative;
+    width: 72px;
+    height: 72px;
+    padding: 0;
+    background: radial-gradient(circle at 37% 27%, #e5faff, #9ed9ff 44%, #397cf3 78%);
+    border: 1px solid #d4eeff;
+    box-shadow: 0 8px 22px rgba(15, 39, 92, 0.3);
+    vertical-align: bottom;
+  }
+
+  .jini-launcher img {
+    width: 78px;
+    height: 78px;
+    max-width: none;
+    object-fit: contain;
+    filter: drop-shadow(0 4px 4px rgba(14, 36, 78, 0.24));
+  }
+
+  .jini-launcher:focus-visible {
+    outline: 3px solid #1d4ed8;
+    outline-offset: 4px;
+  }
+
+  .jini-intro {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 14px);
+    width: min(292px, calc(100vw - var(--jini-inset) - var(--jini-inset) - env(safe-area-inset-right) - env(safe-area-inset-left)));
+    padding: 16px;
+    border: 1px solid #dbeafe;
+    border-radius: 18px;
+    background: #fff;
+    color: #0f172a;
+    box-shadow: 0 12px 36px rgba(15, 23, 42, 0.24);
+  }
+
+  .jini-intro[hidden] { display: none; }
+
+  .jini-intro::after {
+    content: "";
+    position: absolute;
+    right: 28px;
+    bottom: -6px;
+    width: 12px;
+    height: 12px;
+    background: #fff;
+    border-right: 1px solid #dbeafe;
+    border-bottom: 1px solid #dbeafe;
+    transform: rotate(45deg);
+  }
+
+  .jini-intro-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-right: 26px;
+  }
+
+  .jini-intro-heading strong { display: block; }
+  .jini-intro-heading p { margin: 2px 0 0; color: #475569; font-size: 0.82rem; }
+  .jini-intro-close { position: absolute; top: 8px; right: 8px; }
+
+  .jini-intro-topics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 12px 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .jini-intro-topics li {
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #1e40af;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .jini-intro-topics i { margin-right: 4px; }
+  .jini-intro-action { width: 100%; min-height: 38px; }
+
+  .jini-speaking-avatar {
+    flex: none;
+    width: 42px;
+    height: 42px;
+    object-fit: contain;
+    border-radius: 14px;
+    background: #dbeafe;
+  }
+
+  .jini-launcher::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+    border: 2px solid rgba(147, 197, 253, 0.8);
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .vendora-chatbot--jini.is-introducing .jini-launcher { animation: jini-pop-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+    .vendora-chatbot--jini.is-introducing .jini-launcher::after { animation: jini-pulse 1.6s ease-out 0.25s 2; }
+    .vendora-chatbot--jini.is-introducing .jini-launcher img { animation: jini-float 1.4s ease-in-out 3; }
+    .jini-intro:not([hidden]) { animation: jini-pop-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+    .jini-intro:not([hidden]) li { animation: jini-rise 0.25s 0.2s ease-out both; }
+    .jini-intro:not([hidden]) li + li { animation-delay: 0.36s; }
+    .vendora-chat-window.open { animation: jini-pop-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+    .vendora-chatbot--jini .vendora-chat-bubble { animation: jini-message-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+    .vendora-chat-product { animation: jini-rise 0.28s ease-out both; }
+    .vendora-chat-product:nth-child(2) { animation-delay: 0.06s; }
+    .vendora-chat-product:nth-child(3) { animation-delay: 0.12s; }
+    .vendora-chat-product:nth-child(4) { animation-delay: 0.18s; }
+    .vendora-chat-quick-replies button { transition: transform 0.18s ease, box-shadow 0.18s ease; }
+    .vendora-chat-quick-replies button:hover { transform: translateY(-2px); box-shadow: 0 4px 10px rgba(37, 99, 235, 0.16); }
+  }
+
+  @keyframes jini-pop-in {
+    0% { opacity: 0; transform: translateY(14px) scale(0.88); }
+    70% { opacity: 1; transform: translateY(-2px) scale(1.02); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  @keyframes jini-pulse {
+    0% { opacity: 0.65; transform: scale(0.96); }
+    100% { opacity: 0; transform: scale(1.28); }
+  }
+
+  @keyframes jini-message-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  @keyframes jini-float {
+    0%, 100% { transform: translateY(0); }
+    45% { transform: translateY(-8px) rotate(-5deg); }
+  }
+
+  @keyframes jini-rise {
+    from { opacity: 0; transform: translateY(8px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
   .vendora-chat-window {
     position: absolute;
     right: 0;
-    bottom: 72px;
-    width: 380px;
-    height: 550px;
+    bottom: 0;
+    width: min(390px, calc(100vw - var(--jini-inset) - var(--jini-inset) - env(safe-area-inset-right) - env(safe-area-inset-left)));
+    height: min(550px, calc(100dvh - var(--jini-inset) - var(--jini-inset) - env(safe-area-inset-bottom) - env(safe-area-inset-top)));
     background: #fff;
     border-radius: 16px;
     box-shadow: 0 20px 60px rgba(15, 23, 42, 0.3);
@@ -42,7 +195,6 @@
     overflow: hidden;
     display: none;
     flex-direction: column;
-    transition: all 0.3s ease;
   }
 
   .vendora-chat-window.open {
@@ -52,33 +204,23 @@
   /* ===== FULL SCREEN MODE ===== */
   .vendora-chat-window.fullscreen {
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100vw !important;
-    height: 100vh !important;
-    border-radius: 0 !important;
-    z-index: 9999;
-    bottom: 0;
-    right: 0;
-  }
-
-  .vendora-chat-window.fullscreen .vendora-chat-messages {
-    height: calc(100vh - 130px) !important;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
   }
 
   .vendora-chat-window.fullscreen .vendora-chat-input {
-    padding: 15px 20px;
+    padding: 15px 20px calc(15px + env(safe-area-inset-bottom));
   }
 
   .vendora-chat-window.fullscreen .vendora-chat-header {
-    padding: 15px 20px;
+    padding: calc(15px + env(safe-area-inset-top)) 20px 15px;
   }
 
   /* ===== HEADER ===== */
   .vendora-chat-header {
-    background: #0f172a;
+    background: linear-gradient(120deg, #0f172a, #183b79);
     color: #fff;
     display: flex;
     align-items: center;
@@ -94,11 +236,15 @@
   }
 
   .vendora-chat-header-title {
+    margin: 0;
     font-weight: 600;
-    font-size: 0.95rem;
+    font-size: 1rem;
   }
 
+  .vendora-chat-header-subtitle { display: block; color: #dbeafe; font-size: 0.75rem; }
+
   .vendora-chat-header-actions {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -134,7 +280,8 @@
     overflow-y: auto;
     background: #f8fafc;
     padding: 12px 14px;
-    height: 100%;
+    min-height: 0;
+    overscroll-behavior: contain;
     scroll-behavior: smooth;
   }
 
@@ -293,6 +440,7 @@
 
   .vendora-chat-input input {
     flex: 1;
+    min-width: 0;
     padding: 8px 12px;
     border: 1px solid #d1d5db;
     border-radius: 8px;
@@ -362,6 +510,7 @@
 
   .vendora-chat-guest .btn-group {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
   }
 
@@ -415,28 +564,15 @@
 
   /* ===== RESPONSIVE ===== */
   @media (max-width: 576px) {
-    .vendora-chatbot {
+    .vendora-chatbot:not(.vendora-chatbot--jini) {
       right: 12px;
       bottom: 12px;
       left: auto;
     }
 
-    .vendora-chat-window {
-      width: calc(100vw - 24px);
-      height: calc(100vh - 100px);
-      right: 0;
-      left: auto;
-      bottom: 68px;
-      border-radius: 12px;
-    }
-
-    .vendora-chat-window.fullscreen {
-      width: 100vw !important;
-      height: 100vh !important;
-      border-radius: 0 !important;
-      bottom: 0;
-      right: 0;
-    }
+    .vendora-chatbot--jini { --jini-inset: 12px; }
+    .jini-launcher, .jini-launcher:hover { width: 64px; height: 64px; }
+    .jini-launcher img { width: 68px; height: 68px; }
 
     .vendora-chat-header {
       padding: 10px 12px;
@@ -451,17 +587,35 @@
       right: 0;
     }
   }
+
+  .jini-guest {
+    bottom: 0;
+    width: min(320px, calc(100vw - var(--jini-inset) - var(--jini-inset) - env(safe-area-inset-right) - env(safe-area-inset-left)));
+    max-height: calc(100dvh - 2 * var(--jini-inset) - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+    overflow-y: auto;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .vendora-chatbot--jini *, .vendora-chatbot--jini *::before, .vendora-chatbot--jini *::after {
+      animation: none !important;
+      scroll-behavior: auto !important;
+      transition: none !important;
+    }
+  }
 </style>
 
 <!-- ===== CHATBOT HTML ===== -->
 {% if not user.is_authenticated or user.role == 'customer' or user.role == 'retailer' %}
-<div id="vendoraChatbot" class="vendora-chatbot">
-  <div id="vendoraChatWindow" class="vendora-chat-window">
+<div id="vendoraChatbot" class="vendora-chatbot vendora-chatbot--jini">
+  <div id="vendoraChatWindow" class="vendora-chat-window" role="dialog" aria-labelledby="jiniChatTitle">
     <!-- Header -->
     <div class="vendora-chat-header">
       <div class="vendora-chat-header-left">
-        <i class="fas fa-robot" style="font-size: 18px;"></i>
-        <span class="vendora-chat-header-title">AI Shopping Assistant</span>
+        <img class="jini-speaking-avatar" src="{% static 'images/jini-avatar.webp' %}" alt="" width="42" height="42">
+        <div>
+          <h2 class="vendora-chat-header-title" id="jiniChatTitle">Jinni</h2>
+          <span class="vendora-chat-header-subtitle">AI shopping assistant</span>
+        </div>
         <span id="vendoraChatStatus" class="vendora-chat-status online" style="display: none;">Online</span>
       </div>
       <div class="vendora-chat-header-actions">
@@ -486,7 +640,7 @@
     <!-- Input -->
     <div class="vendora-chat-input">
       <div class="input-group">
-        <input id="vendoraChatInput" type="text" class="form-control" placeholder="Ask about products..." maxlength="500" autocomplete="off" />
+        <input id="vendoraChatInput" type="text" class="form-control" aria-label="Message Jinni" placeholder="Ask Jinni a question…" maxlength="500" autocomplete="off" />
         <button id="vendoraChatSend" type="button">
           <i class="fas fa-paper-plane"></i> Send
         </button>
@@ -498,18 +652,39 @@
   </div>
 
   <!-- Guest Mode -->
-  <div id="vendoraChatGuest" class="vendora-chat-guest">
-    <h5><i class="fas fa-robot" style="color: #2563eb;"></i> AI Shopping Assistant</h5>
-    <p>Please login or create an account to start chatting with our AI assistant.</p>
+  <div id="vendoraChatGuest" class="vendora-chat-guest jini-guest" role="dialog" aria-labelledby="jiniGuestTitle">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <img class="jini-speaking-avatar" src="{% static 'images/jini-avatar.webp' %}" alt="" width="42" height="42">
+      <h2 class="h5 mb-0" id="jiniGuestTitle">Chat with Jinni</h2>
+      <button type="button" id="jiniGuestClose" class="btn-close ms-auto" aria-label="Close Jinni"></button>
+    </div>
+    <p>Please login or create an account to start chatting with Jinni.</p>
     <div class="btn-group">
       <a href="{% url 'accounts:login' %}" class="btn btn-primary">Login</a>
       <a href="{% url 'accounts:register' %}" class="btn btn-outline">Register</a>
     </div>
   </div>
 
-  <!-- Toggle Button -->
-  <button type="button" id="vendoraChatToggle" class="vendora-chat-toggle">
-    <i class="fas fa-comments"></i>
+  <section class="jini-intro" id="jiniIntro" aria-labelledby="jiniIntroTitle" hidden>
+    <button type="button" id="jiniIntroClose" class="jini-intro-close btn-close p-2" aria-label="Dismiss Jinni’s introduction"></button>
+    <div class="jini-intro-heading">
+      <img class="jini-speaking-avatar" src="{% static 'images/jini-avatar.webp' %}" alt="" width="42" height="42">
+      <div>
+        <strong id="jiniIntroTitle">Hi, I’m Jinni!</strong>
+        <p>I’m your assistant. I’ll help you find the best product for your needs.</p>
+      </div>
+    </div>
+    <ul class="jini-intro-topics">
+      <li><i class="fas fa-search" aria-hidden="true"></i>Find products</li>
+      <li><i class="fas fa-th-large" aria-hidden="true"></i>Explore categories</li>
+    </ul>
+    <button type="button" id="jiniIntroOpen" class="jini-intro-action btn btn-primary btn-sm">Chat with Jinni</button>
+  </section>
+
+  <button type="button" id="vendoraChatToggle" class="vendora-chat-toggle jini-launcher"
+          aria-label="Chat with Jinni" aria-haspopup="dialog" aria-expanded="false"
+          aria-controls="{% if user.is_authenticated %}vendoraChatWindow{% else %}vendoraChatGuest{% endif %}">
+    <img src="{% static 'images/jini-avatar.webp' %}" alt="" width="78" height="78">
   </button>
 </div>
 
@@ -519,6 +694,7 @@
     'use strict';
 
     const isLoggedIn = {{ user.is_authenticated|yesno:"true,false" }};
+    const chatbot = document.getElementById("vendoraChatbot");
     const windowEl = document.getElementById("vendoraChatWindow");
     const guestEl = document.getElementById("vendoraChatGuest");
     const toggleBtn = document.getElementById("vendoraChatToggle");
@@ -529,10 +705,23 @@
     const inputEl = document.getElementById("vendoraChatInput");
     const messagesEl = document.getElementById("vendoraChatMessages");
     const statusBar = document.getElementById("vendoraChatStatusBar");
+    const introEl = document.getElementById("jiniIntro");
     const storageKey = "vendora_chat_history_{{ user.pk|default:'guest' }}";
     const chatIdKey = "vendora_chat_id_{{ user.pk|default:'guest' }}";
     let isProcessing = false;
     let isFullscreen = false;
+    let introTimer;
+
+    function dismissIntro() {
+      clearTimeout(introTimer);
+      introEl.hidden = true;
+      chatbot.classList.remove("is-introducing");
+    }
+
+    introTimer = setTimeout(() => {
+      introEl.hidden = false;
+      chatbot.classList.add("is-introducing");
+    }, 900);
 
     // ===== CSRF TOKEN =====
     function getCsrfToken() {
@@ -695,7 +884,7 @@
       if (history.length === 0) {
         renderMessage(
           "bot",
-          "Hi! What are you shopping for today? If you’re still deciding, tell me what you need it for and I’ll help you narrow it down."
+          "Hi, I’m Jinni, your assistant. I can help you find the best product for your needs or answer a general question. How can I help?"
         );
         return;
       }
@@ -822,41 +1011,40 @@
 
     // ===== TOGGLE CHAT WINDOW =====
     function toggleChat() {
+      dismissIntro();
+      toggleBtn.setAttribute("aria-expanded", "true");
+      toggleBtn.style.display = "none";
       if (isLoggedIn) {
-        const isOpen = windowEl.classList.contains('open');
-        if (!isOpen) {
-          windowEl.classList.add('open');
-          guestEl.style.display = "none";
-          renderHistory();
-          setTimeout(() => inputEl.focus(), 100);
-          toggleBtn.style.display = "none";
-        } else {
-          windowEl.classList.remove('open');
-          toggleBtn.style.display = "inline-flex";
-          // Exit fullscreen if open
-          if (isFullscreen) {
-            toggleFullscreen();
-          }
-        }
+        windowEl.classList.add('open');
+        renderHistory();
+        (inputEl.disabled ? closeBtn : inputEl).focus();
       } else {
-        guestEl.style.display = guestEl.style.display === "block" ? "none" : "block";
-        toggleBtn.style.display = "none";
+        guestEl.style.display = "block";
+        document.getElementById("jiniGuestClose").focus();
       }
     }
 
-    function closeChat() {
+    function closeChat(restoreFocus = true) {
       windowEl.classList.remove('open');
+      guestEl.style.display = "none";
+      toggleBtn.setAttribute("aria-expanded", "false");
       toggleBtn.style.display = "inline-flex";
       if (isFullscreen) {
         toggleFullscreen();
       }
-      document.body.style.overflow = '';
+      if (restoreFocus) toggleBtn.focus();
     }
 
     // ===== EVENT LISTENERS =====
     toggleBtn.addEventListener("click", toggleChat);
+    document.getElementById("jiniIntroOpen").addEventListener("click", toggleChat);
+    document.getElementById("jiniIntroClose").addEventListener("click", () => {
+      dismissIntro();
+      toggleBtn.focus();
+    });
+    document.getElementById("jiniGuestClose").addEventListener("click", () => closeChat());
 
-    closeBtn.addEventListener("click", closeChat);
+    closeBtn.addEventListener("click", () => closeChat());
 
     clearBtn.addEventListener("click", clearChatHistory);
 
@@ -873,34 +1061,20 @@
 
     // Click outside to close
     document.addEventListener("click", function(event) {
-      const chatbot = document.getElementById("vendoraChatbot");
-      if (!chatbot) return;
-
       if (!isLoggedIn && guestEl.style.display === "block" && !chatbot.contains(event.target)) {
-        guestEl.style.display = "none";
-        toggleBtn.style.display = "inline-flex";
-      }
-
-      // Close guest mode when clicking login/register links
-      if (guestEl.style.display === "block") {
-        const links = guestEl.querySelectorAll('a');
-        links.forEach(link => {
-          if (link.contains(event.target)) {
-            // Let the link work normally
-          }
-        });
+        closeChat(false);
       }
     });
 
     // Keyboard shortcut: Escape to close fullscreen/chat
     document.addEventListener("keydown", function(event) {
-      if (event.key === "Escape") {
-        if (isFullscreen) {
-          toggleFullscreen();
-        }
-        if (windowEl.classList.contains('open')) {
-          closeChat();
-        }
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (windowEl.classList.contains('open') || guestEl.style.display === "block") {
+        closeChat();
+      } else if (!introEl.hidden) {
+        const restoreFocus = introEl.contains(document.activeElement);
+        dismissIntro();
+        if (restoreFocus) toggleBtn.focus();
       }
     });
 

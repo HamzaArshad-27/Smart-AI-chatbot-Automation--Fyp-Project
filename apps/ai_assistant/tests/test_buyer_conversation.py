@@ -65,6 +65,60 @@ class BuyerConversationTests(TestCase):
         self.assertEqual(state['constraints']['query'],'running shoes')
         self.assertEqual(state['constraints']['color'],'black')
 
+    def test_jinni_introduces_itself_without_a_model_or_product_cards(self):
+        response = self.client.post(reverse('ai_assistant:chat'), {'message': 'Hi, who are you?'},
+                                    content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('I’m Jinni', response.json()['response'])
+        self.assertIn('best product', response.json()['response'])
+        self.assertEqual(response.json()['suggestions'], [])
+        self.model.assert_not_called()
+
+    def test_jinni_acknowledges_praise_and_keeps_the_results_available(self):
+        chat = reverse('ai_assistant:chat')
+        self.turn({'intent': 'search', 'query': 'running shoes'}, message='Show me Running Shoes under $80')
+        before = self.state()
+        self.model.reset_mock()
+
+        for message in ('very nyc', 'i said very nice', 'Looks good! 😊'):
+            with self.subTest(message=message):
+                result = self.client.post(chat, {'message': message}, content_type='application/json')
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.json()['suggestions'], [])
+                self.assertIn('Glad you like it!', result.json()['response'])
+        self.model.assert_not_called()
+        self.assertEqual(self.state()['constraints'], before['constraints'])
+        self.assertEqual(self.state()['previous_ids'], before['previous_ids'])
+
+        result = self.turn({'intent': 'detail', 'reference_indices': [1]},
+                           message='What about the first one?').json()
+        self.assertEqual([item['id'] for item in result['suggestions']], before['previous_ids'][:1])
+
+    def test_nice_in_a_product_request_does_not_trigger_appreciation(self):
+        result = self.turn({'intent': 'search', 'query': 'running shoes'},
+                           message='Show me nice running shoes').json()
+        self.assertIn(self.black.pk, [item['id'] for item in result['suggestions']])
+
+    @patch('apps.ai_assistant.services.ollama_client.OllamaClient.chat_text')
+    def test_general_questions_use_text_model_and_leave_shopping_context_available(self, text_model):
+        self.turn({'intent': 'search', 'query': 'running shoes'}, message='Show me Running Shoes')
+        before = self.state()
+        replies = ['Bluetooth sends data wirelessly over short distances.',
+                   'Wireless headphones use it to receive audio from a phone.']
+        text_model.side_effect = replies
+        for question, reply in zip(('What is Bluetooth?', 'How is it used in headphones?'), replies):
+            response = self.client.post(reverse('ai_assistant:chat'), {'message': question},
+                                        content_type='application/json')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {'response': reply, 'suggestions': [], 'quick_replies': []})
+        self.assertEqual(text_model.call_count, 2)
+        self.assertIn({'role': 'assistant', 'content': replies[0]}, text_model.call_args.args[1])
+        self.assertEqual(self.state()['constraints'], before['constraints'])
+        self.assertEqual(self.state()['previous_ids'], before['previous_ids'])
+        result = self.turn({'intent': 'detail', 'reference_indices': [1]},
+                           message='What about the first one?').json()
+        self.assertEqual([card['id'] for card in result['suggestions']], before['previous_ids'][:1])
+
     def test_only_approved_reviews_are_used_instead_of_stale_product_counter(self):
         ProductReview.objects.create(product=self.black,user=self.user,rating=4,title='Review',comment='Good',is_approved=True)
         other=User.objects.create_user('reviewer@example.test','pass')

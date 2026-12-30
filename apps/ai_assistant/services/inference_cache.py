@@ -63,8 +63,9 @@ def cached_evidence(owner, image, categories, analyze, *, verify_labels=False):
         'VLM_PROVIDER', 'VLM_MODEL', 'VLM_MAX_SIDE', 'VLM_MAX_TOKENS', 'VLM_CONTEXT',
         'OCR_ENABLED', 'OCR_MODEL', 'OCR_DEVICE', 'OCR_MAX_SIDE', 'OCR_DETECTION_MODEL_DIR',
         'OCR_RECOGNITION_MODEL_DIR', 'AI_HIGH_CONFIDENCE_THRESHOLD', 'AI_LOW_CONFIDENCE_THRESHOLD',
+        'SELLER_DESCRIPTION_MODEL',
     )]
-    fingerprint = hashlib.sha256(json.dumps(['evidence-v3', settings.AI_VLM_MODEL_REVISION,
+    fingerprint = hashlib.sha256(json.dumps(['evidence-v4', settings.AI_VLM_MODEL_REVISION,
                                              configuration, verify_labels, categories]).encode()).hexdigest()
     key = f'product-evidence:{owner}:{fingerprint}:{digest}'
     cached = cache.get(key)
@@ -72,7 +73,7 @@ def cached_evidence(owner, image, categories, analyze, *, verify_labels=False):
         logger.info('seller_evidence cache=hit')
         return cached
     busy = key + ':busy'
-    token = acquire(busy, settings.AI_IMAGE_BUDGET + 15)
+    token = acquire(busy, settings.AI_IMAGE_BUDGET + settings.SELLER_DESCRIPTION_TIMEOUT + 15)
     if not token:
         raise EvidenceBusy('This image is already being analyzed. Retry shortly or enter the details manually.')
     try:
@@ -82,7 +83,8 @@ def cached_evidence(owner, image, categories, analyze, *, verify_labels=False):
             return cached
         logger.info('seller_evidence cache=miss')
         result = validate_extraction(analyze(image, categories, verify_labels=True) if verify_labels else analyze(image, categories))
-        if settings.AI_IMAGE_CACHE_TTL > 0 and result['identification'] == 'single_product' and not result.get('analysis_warnings'):
+        if (settings.AI_IMAGE_CACHE_TTL > 0 and result['identification'] == 'single_product'
+                and not (result.get('analysis_warnings') or result.get('description_guidance'))):
             publish_if_owner(busy, token, key, result, settings.AI_IMAGE_CACHE_TTL)
         return result
     finally:

@@ -157,6 +157,24 @@ class ProductAutofillTests(TestCase):
         self.assertEqual(result['fields'], {})
         self.assertEqual(result['identification'], 'multiple_products')
 
+    @patch('apps.ai_assistant.services.llm_router.LLMRouter.compose_image_description')
+    def test_generate_description_uses_existing_copy_without_notes_or_category(self, model):
+        from apps.ai_assistant.services.product_description_writer import DraftListingCopy
+
+        line = 'These black headphones feature padded earcups and a wide headband.'
+        model.return_value = DraftListingCopy(lines=[line])
+        response = self.client.post(reverse('products:ai_description'), {
+            'facts': {'name': 'Black Headphones', 'category': '', 'price': '199.00'},
+            'description': 'Padded earcups and a wide headband.',
+            'notes': '',
+        }, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json(), {'description': line})
+        self.assertEqual(model.call_args.args[0], {
+            'product_name': 'Black Headphones', 'reviewed_details': ['Padded earcups and a wide headband.'],
+        })
+        self.assertFalse(Product.objects.exists())
+
     def test_form_loader_hidden_and_initial_symbol_defined_before_use(self):
         rendered = render_to_string('products/form.html', {'form': ProductForm(), 'user': self.owner,
                                                           'categories': [self.category], 'is_edit': False})

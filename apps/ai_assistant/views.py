@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST,require_GET
 from apps.ai_assistant.chatbot import process_chat_message
 from apps.ai_assistant.models import UserProductInterest
 from apps.ai_assistant.services.inference_cache import acquire, publish_if_owner, release
+from apps.ai_assistant.services.local_runtime import inference_budget
 from django.contrib.admin.views.decorators import staff_member_required
 from apps.ai_assistant.data_loader import WebsiteDataLoader, refresh_ai_data
 from django.core.cache import cache
@@ -73,12 +74,13 @@ def chat_api(request):
     if not token:
         return JsonResponse({'response':'Your previous message is still processing. Please wait.','suggestions':[]},status=409)
     try:
-        result, updated_state = process_chat_message(
-            user=request.user,
-            message=message,
-            graph_state=cache.get(state_key, {}),
-            currency=get_active_currency(request),
-        )
+        with inference_budget(settings.BUYER_CHAT_TIMEOUT):
+            result, updated_state = process_chat_message(
+                user=request.user,
+                message=message,
+                graph_state=cache.get(state_key, {}),
+                currency=get_active_currency(request),
+            )
         publish_if_owner(lock_key, token, state_key, updated_state, 1800)
     except Exception as exc:
         logger.warning('Buyer chat processing failed kind=%s',type(exc).__name__)

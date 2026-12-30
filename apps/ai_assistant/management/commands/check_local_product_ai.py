@@ -42,7 +42,8 @@ class Command(BaseCommand):
                 self.stdout.write(f'{package}: {version(package)}')
             except PackageNotFoundError:
                 failures.append(f'{package} is not installed')
-        for model in dict.fromkeys([settings.VLM_MODEL, settings.SELLER_TEXT_MODEL, settings.BUYER_CHAT_MODEL,settings.SELLER_DESCRIPTION_MODEL]):
+        for model in dict.fromkeys([settings.VLM_MODEL, settings.SELLER_TEXT_MODEL, settings.BUYER_CHAT_MODEL,
+                                    settings.BUYER_GENERAL_MODEL, settings.SELLER_DESCRIPTION_MODEL]):
             try:
                 with requests.Session() as session:
                     session.trust_env = False

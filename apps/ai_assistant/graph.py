@@ -8,13 +8,13 @@ from typing import TypedDict
 from django.conf import settings
 from langgraph.graph import END, StateGraph
 
-from .buyer_prompts import BUYER_SYSTEM_PROMPT, UNDERSTANDING_PROMPT
+from .buyer_prompts import BUYER_SYSTEM_PROMPT, GENERAL_REPLY_PROMPT, UNDERSTANDING_PROMPT
 from .services.buyer_guidance import (
     GUIDED_REQUEST, NEW_TOPIC, REQUIRED_FEATURE, SKIP_BUDGET, SKIP_PURPOSE,
     clarify_shopper, guided_product, question_reply, stated_purpose,
 )
 from .services.buyer_schema import BuyerPlan
-from .services.buyer_requests import CATALOG_LIST, FRUSTRATION, MODEL_NUMBER, MODEL_QUESTION, color_request, stock_request
+from .services.buyer_requests import APPRECIATION, CATALOG_LIST, FRUSTRATION, MODEL_NUMBER, MODEL_QUESTION, color_request, stock_request
 from .services.ollama_client import OllamaClient, OllamaClientError
 from .services.product_retrieval import approved_feedback, matching_products, retrieve_products, serialize_products
 from .services.local_runtime import inference_budget
@@ -40,6 +40,7 @@ class AssistantState(TypedDict, total=False):
     categories: list
     category_tree: list
     topic: str
+    last_intent: str | None
     offered_unranked: bool
     feedback: dict
     alternatives: list
@@ -75,6 +76,25 @@ LOOKUP = re.compile(r'^(?:(?:can|could|would) you )?(?:show me|find me|find|look
 NAMED_COMPARISON = re.compile(r'^compare\s+(.{1,100}?)\s+(?:and|with|vs\.?|versus)\s+(.{1,100})$', re.I)
 POPULAR = re.compile(r'\b(?:trending|popular)\b', re.I)
 AFFIRMATIVE = re.compile(r'(?:yes|sure|okay|ok|go ahead)(?:\s*,?\s*(?:please|show me|show them|go ahead))*[.!]?', re.I)
+IDENTITY = re.compile(
+    r"(?:who are you|what(?:'s| is) your name|what can you do|how can you help(?: me)?|"
+    r"(?:please )?introduce yourself|who is jinni?|are you (?:an ai|jinni?))", re.I,
+)
+INFORMATIONAL = re.compile(
+    r"^(?:(?:please|can you|could you|would you)\s+)?"
+    r"(?:explain |define |tell me (?:about|how|why|what|who|when|where|a joke|a story)\b|"
+    r"what\b|how\b|why\b|who\b|when\b|where\b|give me an example\b)", re.I,
+)
+CATALOG_QUESTION = re.compile(
+    r"\b(?:vendora|your (?:store|shop|products|catalog|return|shipping)|"
+    r"my (?:order|account)|(?:store|return|refund|shipping|warranty) polic(?:y|ies)|"
+    r"checkout|available|availability|(?:in|out of)[ -]stock|product (?:listings?|categories)|"
+    r"categories(?!\s+of\b)|"
+    r"do you (?:sell|have|carry)|what (?:options|products) (?:do|can) you|"
+    r"(?:this|that|the) (?:listing|product|model|item)|(?:these|those) (?:two|ones|products)|"
+    r"how much (?:is|are|does|do)|how many .*left|best[ -]?sell(?:er|ers|ing)|top[ -]rated)\b", re.I,
+)
+CATALOG_REFERENCE = re.compile(r'\b(?:this one|that one|which one|(?:first|second|third|fourth) (?:one|product|listing|item))\b', re.I)
 
 
 def without_budget(message):
@@ -235,13 +255,28 @@ def literal_catalog_request(state, catalog):
 
 
 def understand(state):
+    message = state['message']
+    if APPRECIATION.fullmatch(message.strip()):
+        return {'plan': BuyerPlan(intent='appreciation')}
     tree = list(Category.objects.filter(is_active=True).order_by('name', 'pk').values_list('pk', 'name', 'parent_id'))
     categories = [name for _, name, _ in tree]
-    message, previous = state['message'], state.get('previous_ids', [])[:4]
+    previous = state.get('previous_ids', [])[:4]
     catalog = {'categories': categories, 'category_tree': tree}
+    wording = re.sub(r'^(?:hi|hey|hello)[,.!\s]+|[,\s]+jinni?[.!?]*$', '', message, flags=re.I)
+    if IDENTITY.fullmatch(wording.strip(' .!?')):
+        return {**catalog, 'plan': BuyerPlan(intent='identity')}
     if literal := literal_catalog_request(state, catalog):
         return literal
     fallback = fallback_plan(message, categories, previous)
+    prior_catalog_reference = previous and (
+        CATALOG_REFERENCE.search(wording)
+        or state.get('last_intent') != 'general' and
+        (CONTINUATION.search(wording) or re.search(r'\bit\b', wording, re.I))
+    )
+    if (INFORMATIONAL.match(wording) and not (CATALOG_QUESTION.search(wording) or MODEL_NUMBER.search(wording)
+                                              or FEEDBACK.search(wording) or GUIDED_REQUEST.search(wording))
+            and not prior_catalog_reference):
+        return {**catalog, 'plan': BuyerPlan(intent='general')}
     if followup := guided_followup(state, catalog, fallback):
         return followup
     if AFFIRMATIVE.fullmatch(message.strip()):
@@ -286,6 +321,11 @@ def understand(state):
                 }, BuyerPlan, max_tokens=300)
         except OllamaClientError:
             logger.info('buyer_plan provider fallback')
+    if plan.intent in ('general', 'identity', 'appreciation'):
+        if not (direct_lookup or CATALOG_QUESTION.search(message) or fallback.intent in (
+                'feedback', 'compare', 'detail', 'categories', 'top_rated', 'bestsellers', 'featured')):
+            return {**catalog, 'plan': BuyerPlan(intent=plan.intent)}
+        plan = fallback
     updates = {}
     if fallback.intent in ('feedback', 'categories', 'top_rated', 'bestsellers', 'trending') and not continuation:
         updates['intent'] = fallback.intent
@@ -436,6 +476,8 @@ def retrieve(state):
     currency = plan.currency or state.get('currency','USD')
     if currency not in CURRENCY_RATES:
         currency = 'USD'
+    if plan.intent in ('general', 'identity', 'appreciation'):
+        return {'constraints': dict(state.get('constraints', {})), 'currency': state['currency'], 'facts': []}
     if state.get('retrieval_message'):
         return {'constraints': constraints, 'currency': currency, 'facts': []}
     if action := state.get('literal_action'):
@@ -618,14 +660,29 @@ def feedback_lines(product, sample):
 def answer(state):
     plan, facts = state['plan'], state['facts'][:4]
     simple = {
-        'greeting': 'Hi! What are you shopping for today?',
+        'greeting': 'Hi, I’m Jinni, your assistant. I can help you find the best product for your needs or answer a general question. How can I help?',
+        'identity': 'I’m Jinni, your Vendora assistant. I can help you find the best product for your needs, compare listings, or answer a general question.',
         'thanks': 'You’re welcome.',
+        'appreciation': ('Glad you like it! I’m here if you’d like to see more or compare your options.'
+                         if state.get('previous_ids') else 'Thanks! I’m glad to hear that. How can I help?'),
         'farewell': 'Take care!',
         'order': 'For help with an order, open My Orders or contact support.',
         'clarify': 'What type of product are you looking for?',
     }
     if state.get('retrieval_message'):
         return {'response': state['retrieval_message'], 'suggestions': []}
+    if plan.intent == 'general':
+        try:
+            messages = [{'role': turn['role'], 'content': turn['content'][:800]}
+                        for turn in state.get('history', [])[-6:]]
+            messages.append({'role': 'user', 'content': state['message']})
+            reply = OllamaClient(settings.BUYER_GENERAL_MODEL).chat_text(
+                GENERAL_REPLY_PROMPT, messages, max_tokens=min(settings.BUYER_CHAT_MAX_TOKENS, 330),
+                context=min(settings.BUYER_CHAT_CONTEXT, 4096),
+            )
+        except OllamaClientError:
+            reply = 'I couldn’t get an answer just now. Please try asking me again in a moment.'
+        return {'response': reply, 'suggestions': []}
     if action := state.get('literal_action'):
         opening = 'I misunderstood your question. ' if state.get('acknowledge') else ''
         if action == 'stock':

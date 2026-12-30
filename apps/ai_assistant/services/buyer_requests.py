@@ -2,6 +2,19 @@
 import re
 
 
+APPRECIATION = re.compile(
+    r"""(?:i\s+said[\s,:]+)?["“']?(?:
+        (?:very|so|really)\s+(?:nice|nyc|good|cool|helpful)
+        | nice(?:\s+(?:one|work|job))? | great(?:\s+(?:work|job))?
+        | awesome | amazing | perfect | cool | well\s+done
+        | (?:that(?:['’]s|\s+is)\s+|looks?\s+|sounds?\s+)(?:nice|good|great|awesome|perfect)
+        | (?:i\s+)?(?:like|love)\s+(?:it|that|this)
+        | you(?:['’]re|\s+are)\s+(?:great|awesome|amazing|helpful|the\s+best)
+    )["”']?(?:[\s,.!…]*?(?:thanks|thank\s+you))?[\s.!…😊🙂👍❤️🤩🙌]*""",
+    re.I | re.X,
+)
+
+
 CATALOG_LIST = re.compile(
     r"(?:can (?:you|i) |could you |please )?"
     r"(?:show me|give me|list|browse|what are|see)\s+(?:(?:the|your|all)\s+)*"

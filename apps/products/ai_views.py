@@ -57,7 +57,7 @@ def autofill_product(request):
     try:
         started = time.monotonic()
         trace = uuid.uuid4().hex[:12]
-        with inference_budget(settings.AI_IMAGE_BUDGET, trace):
+        with inference_budget(settings.AI_IMAGE_BUDGET + settings.SELLER_DESCRIPTION_TIMEOUT, trace):
             upload = request.FILES.get('image')
             parsed = time.monotonic()
             image = validate_product_image(upload)
@@ -116,10 +116,14 @@ def generate_description(request):
     if _rate_limited(request.user):
         return JsonResponse({'error': 'Too many requests. Wait a minute and retry.'}, status=429)
     try:
-        payload = json.loads(request.body) if len(request.body) <= 8000 else None
+        if len(request.body) > 65536:
+            raise ValidationError('Product details are too large.')
+        payload = json.loads(request.body)
         if not isinstance(payload, dict) or not isinstance(payload.get('facts'), dict):
             raise ValidationError('Provide reviewed product details.')
-        return JsonResponse({'description': reviewed_listing_copy(payload['facts'], payload.get('notes', ''))})
+        facts = dict(payload['facts'])
+        facts.setdefault('description', payload.get('description', ''))
+        return JsonResponse({'description': reviewed_listing_copy(facts, payload.get('notes', ''))})
     except (ValueError, ValidationError) as exc:
         return JsonResponse({'error': ' '.join(exc.messages) if isinstance(exc, ValidationError) else 'Invalid JSON payload.'}, status=400)
     except OllamaClientError:

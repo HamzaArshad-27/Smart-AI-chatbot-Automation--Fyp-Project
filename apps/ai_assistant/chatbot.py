@@ -26,14 +26,18 @@ def process_chat_message(user, message, graph_state=None, currency='USD'):
         'browse_ids':state.get('browse_ids',[])[:4],
         'focused_ids':state.get('focused_ids',[])[:4],
         'topic':state.get('topic'),
+        'last_intent':state.get('last_intent'),
         'guidance': state.get('guidance', {}),
         'waiting_for': state.get('pending_question'),
         'offered_unranked': state.get('offered_unranked', previous_offer),
         'currency':display_currency,
     })
     suggestions = result.get('suggestions',[])
+    intent = result['plan'].intent
+    side_conversation = intent in ('general', 'identity', 'appreciation')
     updated = {
         'owner_id':user.pk,
+        'last_intent': state.get('last_intent') if intent == 'appreciation' else intent,
         'messages':(history+[{'role':'user','content':message},
                             {'role':'assistant','content':result['response']}])[-8:],
         'constraints':result['constraints'], 'currency':result['currency'],
@@ -44,17 +48,22 @@ def process_chat_message(user, message, graph_state=None, currency='USD'):
                       else state.get('browse_ids', [])[:4],
         'focused_ids': [p['id'] for p in result.get('facts', [])][:4]
                        if result['plan'].intent in ('compare', 'detail', 'feedback') else [],
-        'topic': result['plan'].intent if result['plan'].intent not in ('greeting', 'thanks', 'farewell', 'clarify')
+        'topic': intent if not side_conversation and intent not in ('greeting', 'thanks', 'farewell', 'clarify')
                  else state.get('topic'),
         'offered_unranked': result.get('offered_unranked', False),
         'guidance': result.get('guidance', {}),
         'pending_question': result.get('pending_question'),
         'retry_message': (effective_message or message)[:2000]
-                         if not suggestions and result['plan'].intent not in ('greeting', 'thanks', 'farewell', 'order', 'categories')
+                         if not suggestions and not side_conversation
+                         and intent not in ('greeting', 'thanks', 'farewell', 'order', 'categories')
                          else None,
     }
+    if side_conversation:
+        for key in ('focused_ids', 'offered_unranked', 'guidance', 'pending_question', 'retry_message'):
+            updated[key] = state.get(key, updated[key])
     ChatHistory.objects.create(user=user,message=message,response=result['response'],
-                               context_used={'source':'live_catalog_graph','product_ids':[p['id'] for p in suggestions]})
+                               context_used={'source': 'general_conversation' if side_conversation else 'live_catalog_graph',
+                                             'product_ids':[p['id'] for p in suggestions]})
     logger.info('buyer_chat completed elapsed=%.3f cards=%s',time.monotonic()-started,len(suggestions))
     return {'response':result['response'],'suggestions':suggestions,
             'quick_replies':result.get('quick_replies', [])}, updated

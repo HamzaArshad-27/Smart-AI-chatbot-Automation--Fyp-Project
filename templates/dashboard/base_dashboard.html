@@ -4,14 +4,19 @@
 {% block title %}{% block dashboard_title %}Dashboard{% endblock %} - Vendora{% endblock %}
 
 {% block extra_css %}
-<link href="{% static 'css/dashboard/dashboard.css' %}?v=5.2" rel="stylesheet">
+<link href="{% static 'css/dashboard/dashboard.css' %}?v=5.3" rel="stylesheet">
 {% endblock %}
 
 {% block content %}
 <div class="dashboard-layout">
-    <!-- Sidebar (Desktop View - Always Visible / Fixed) -->
-    <aside class="dashboard-sidebar-aside d-none d-md-block">
-        {% include 'dashboard/sidebar_menu.html' %}
+    <aside class="dashboard-sidebar-aside offcanvas-md offcanvas-start" tabindex="-1" id="dashboardSidebar" aria-labelledby="dashboardSidebarLabel">
+        <div class="offcanvas-header border-bottom border-secondary border-opacity-25">
+            <h2 class="offcanvas-title h5 mb-0" id="dashboardSidebarLabel">Navigation</h2>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" data-bs-target="#dashboardSidebar" aria-label="Close navigation"></button>
+        </div>
+        <div class="offcanvas-body dashboard-sidebar-panel">
+            {% include 'dashboard/sidebar_menu.html' %}
+        </div>
     </aside>
 
     <!-- Main Content Area -->
@@ -23,7 +28,7 @@
             </h5>
             <div class="d-flex align-items-center gap-2">
                 <!-- Mobile Menu Toggler (Visible on mobile only) -->
-                <button class="btn btn-primary btn-sm d-md-none d-flex align-items-center gap-1" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebar" aria-controls="mobileSidebar">
+                <button class="btn btn-primary btn-sm d-md-none d-flex align-items-center gap-1" type="button" data-bs-toggle="offcanvas" data-bs-target="#dashboardSidebar" aria-controls="dashboardSidebar">
                     <i class="fas fa-bars"></i> Menu
                 </button>
             </div>
@@ -41,21 +46,23 @@
     </div>
 </div>
 
-<!-- Sidebar (Mobile Offcanvas Drawer - Backed by the same navigation items) -->
-<div class="offcanvas offcanvas-start d-md-none" tabindex="-1" id="mobileSidebar" aria-labelledby="mobileSidebarLabel" style="width: 260px; background-color: #0f172a; border-right: 1px solid #1e293b;">
-    <div class="offcanvas-header border-bottom border-secondary border-opacity-25 py-3">
-        <h5 class="offcanvas-title text-white fw-bold" id="mobileSidebarLabel">Navigation</h5>
-        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
-    </div>
-    <div class="offcanvas-body p-0">
-        {% include 'dashboard/sidebar_menu.html' %}
-    </div>
-</div>
 {% endblock %}
 
 {% block footer %}{% endblock %}
 
 {% block extra_js %}
+<script>
+    (() => {
+        const header = document.querySelector('.site-header');
+        const dashboard = document.querySelector('.dashboard-layout');
+        if (!header || !dashboard) return;
+        const updateHeaderHeight = () => {
+            dashboard.style.setProperty('--dashboard-header-height', `${header.getBoundingClientRect().height}px`);
+        };
+        updateHeaderHeight();
+        new ResizeObserver(updateHeaderHeight).observe(header);
+    })();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 {% block dashboard_js %}{% endblock %}
 {% endblock %}

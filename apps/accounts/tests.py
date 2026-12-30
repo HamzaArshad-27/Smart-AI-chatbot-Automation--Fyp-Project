@@ -1,12 +1,63 @@
 import shutil
 import subprocess
 from pathlib import Path
+from unittest.mock import patch
 
+from django.core import mail
 from django.conf import settings
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from .models import User
+from .models import OTP, User
+
+
+@override_settings(
+    EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+    DEV_MODE=True,
+)
+class RegistrationOtpTests(TestCase):
+    def registration_data(self):
+        return {
+            'first_name': 'Test',
+            'last_name': 'Buyer',
+            'email': 'new-buyer@example.com',
+            'phone': '',
+            'role': 'customer',
+            'password': 'Strong-test-password-123!',
+            'confirm_password': 'Strong-test-password-123!',
+        }
+
+    def test_registration_requires_emailed_otp_and_then_admin_approval(self):
+        response = self.client.post(reverse('accounts:register'), self.registration_data())
+        self.assertRedirects(response, reverse('accounts:verify_otp'), fetch_redirect_response=False)
+
+        user = User.objects.get(email='new-buyer@example.com')
+        self.assertFalse(user.email_verified)
+        self.assertFalse(user.is_approved)
+        otp = OTP.objects.get(user=user, is_used=False)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(otp.code, mail.outbox[0].body)
+
+        wrong_code = '000000' if otp.code != '000000' else '000001'
+        response = self.client.post(reverse('accounts:verify_otp'), {'otp': wrong_code})
+        self.assertEqual(response.status_code, 200)
+        user.refresh_from_db()
+        self.assertFalse(user.email_verified)
+
+        response = self.client.post(reverse('accounts:verify_otp'), {'otp': otp.code})
+        self.assertRedirects(response, reverse('accounts:pending_approval'))
+        user.refresh_from_db()
+        self.assertTrue(user.email_verified)
+        self.assertFalse(user.is_approved)
+
+    def test_registration_rolls_back_if_verification_email_cannot_be_sent(self):
+        with patch('apps.accounts.views.send_otp_email', return_value=False) as send_email:
+            response = self.client.post(reverse('accounts:register'), self.registration_data())
+        send_email.assert_called_once()
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'We could not send a verification email.')
+        self.assertFalse(User.objects.filter(email='new-buyer@example.com').exists())
+        self.assertFalse(OTP.objects.exists())
 
 
 @override_settings(SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
@@ -41,6 +92,20 @@ class LoginTests(TestCase):
         self.assertEqual(int(self.client.session['_auth_user_id']), self.user.pk)
         # Disabling CSRF to accommodate duplicate submissions would be unsafe.
         self.assertEqual(self.client.post(self.url, self.credentials(token)).status_code, 403)
+
+    def test_verified_but_unapproved_user_is_not_auto_approved_by_login(self):
+        self.user.is_approved = False
+        self.user.save(update_fields=['is_approved'])
+        token = self.login_page()
+
+        response = self.client.post(self.url, self.credentials(token))
+
+        self.assertRedirects(
+            response, reverse('accounts:pending_approval'), fetch_redirect_response=False,
+        )
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_approved)
+        self.assertNotIn('_auth_user_id', self.client.session)
 
     def test_invalid_password_can_be_corrected_and_resubmitted(self):
         token = self.login_page()

@@ -74,7 +74,7 @@
     status.textContent = labelsOnly ? 'Reading printed labels locally…' : 'Analyzing with local vision. You can enter details while it runs.';
     retry.hidden = true;
     const progress = setInterval(() => {
-      if (turn === sequence) status.textContent = `Local image analysis is still running (${Math.round((Date.now() - started) / 1000)}s). You can enter other details while it runs.`;
+      if (turn === sequence) status.textContent = `${labelsOnly ? 'Reading printed labels' : 'Analyzing the photo and drafting the description'} (${Math.round((Date.now() - started) / 1000)}s). You can enter other details while it runs.`;
     }, 5000);
     const timer = setTimeout(() => currentController.abort(), Number(panel.dataset.timeout) * 1000);
     try {
@@ -118,7 +118,7 @@
         + (data.review_fields?.length ? ` Please check these tentative suggestions: ${data.review_fields.join(', ')}.` : '')
         + (data.description_guidance ? ` ${data.description_guidance}` : '')
         + (warnings ? ` Analysis warning: ${warnings}` : '');
-      retry.hidden = !warnings;
+      retry.hidden = !(warnings || data.description_guidance);
     } catch (error) {
       if (turn !== sequence) return;
       status.textContent = error.name === 'AbortError'
@@ -138,9 +138,10 @@
     const copyStatus = document.getElementById('listingCopyStatus');
     const preview = document.getElementById('listingCopyPreview');
     const description = document.getElementById(fieldIds.description);
-    const facts = () => Object.fromEntries(['name', 'category', 'brand', 'model', 'product_type', 'color', 'material']
+    const facts = () => Object.fromEntries(['name', 'category', 'brand', 'model', 'product_type', 'color', 'material',
+      'description', 'short_description']
       .map(field => [field, document.getElementById(fieldIds[field])?.value || '']));
-    const snapshot = () => JSON.stringify({facts: facts(), notes: notes.value, description: description.value});
+    const snapshot = () => JSON.stringify({facts: facts(), notes: notes.value});
     let source = null;
     function validatePreview() {
       adopt.disabled = !source || source !== snapshot();

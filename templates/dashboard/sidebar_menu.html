@@ -1,5 +1,5 @@
 {% load static %}
-<div class="dashboard-sidebar p-3">
+<nav class="dashboard-sidebar" aria-label="Dashboard navigation">
     <div class="text-center mb-4">
         {% if user.role == 'company' and company.logo %}
             <img src="{{ company.logo.url }}" height="60" class="rounded-circle mb-2" alt="Logo">
@@ -16,7 +16,7 @@
                 {% else %}<i class="fas fa-user fa-2x text-white"></i>{% endif %}
             </div>
         {% endif %}
-        <h6 class="mt-2 mb-0">{% if user.role == 'company' %}{{ company.name|truncatechars:20 }}{% elif user.role == 'seller' %}{{ seller.user.get_full_name|default:seller.user.email|truncatechars:20 }}{% else %}{{ user.get_full_name|default:user.email|truncatechars:20 }}{% endif %}</h6>
+        <h6 class="dashboard-sidebar-account mt-2 mb-0">{% if user.role == 'company' %}{{ company.name }}{% elif user.role == 'seller' %}{{ seller.user.get_full_name|default:seller.user.email }}{% else %}{{ user.get_full_name|default:user.email }}{% endif %}</h6>
         <small class="text-white-50">
             {% if user.role == 'admin' %}Administrator
             {% elif user.role == 'company' %}Company Account
@@ -311,4 +311,4 @@
             </a>
         </li>
     </ul>
-</div>
+</nav>

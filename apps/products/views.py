@@ -272,7 +272,7 @@ def product_create(request):
         'is_edit': False,
         'company_currency': company_currency,
         'company_currency_symbol': company_currency_symbol,
-        'ai_analysis_timeout': settings.AI_IMAGE_BUDGET + 10,
+        'ai_analysis_timeout': settings.AI_IMAGE_BUDGET + settings.SELLER_DESCRIPTION_TIMEOUT + 10,
         'ai_description_timeout': settings.SELLER_DESCRIPTION_TIMEOUT + 10,
         'ocr_enabled': settings.OCR_ENABLED,
         'ai_image_max_mb': settings.AI_PRODUCT_MAX_IMAGE_MB,

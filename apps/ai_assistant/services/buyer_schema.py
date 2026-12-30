@@ -11,7 +11,7 @@ def _require_controls(schema):
 
 class BuyerPlan(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True,str_strip_whitespace=True,json_schema_extra=_require_controls)
-    intent: Literal['greeting', 'thanks', 'farewell', 'search', 'refine', 'compare', 'detail', 'feedback',
+    intent: Literal['greeting', 'identity', 'general', 'appreciation', 'thanks', 'farewell', 'search', 'refine', 'compare', 'detail', 'feedback',
                     'top_rated', 'bestsellers', 'trending', 'featured', 'categories', 'order', 'clarify']
     query: str | None = Field(default=None, max_length=100)
     category: str | None = Field(default=None, max_length=100)

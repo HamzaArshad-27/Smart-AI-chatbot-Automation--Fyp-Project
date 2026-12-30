@@ -148,6 +148,11 @@ def route_text(state):
             ocr = read_labels(image)
             existing = state.get('extracted_data') or {}
             result = fuse_product_results(ocr, existing.get('vlm_result') or None)
+            if (result['identification'] == existing.get('identification') == 'single_product'
+                    and all(result[key]['value'] == existing.get(key, {}).get('value')
+                            for key in ('product_name', 'brand', 'model'))):
+                result['description'] = existing.get('description') or result['description']
+                result['description_guidance'] = existing.get('description_guidance', '')
         except (OSError, VisionError) as exc:
             return {'intent': 'SHOW_DRAFT', 'last_response': str(exc) if isinstance(exc, VisionError)
                     else 'The draft photo could not be read. Upload it again or enter the label manually.'}

@@ -44,40 +44,55 @@
 body {
     background: var(--bg-body);
     color: var(--text-body);
-    overflow-x: hidden;
 }
 
+/* Keep the page viewport as the sticky elements' scroll container. */
+html:has(.dashboard-layout), body:has(.dashboard-layout) {
+    overflow-x: clip;
+}
 /* ============================================
    LAYOUT STRUCTURE
    ============================================ */
 .dashboard-layout {
+    --dashboard-header-height: 0px;
     display: flex;
-    min-height: 100vh;
+    min-height: calc(100dvh - var(--dashboard-header-height));
     background: var(--bg-body);
 }
 
-/* Fixed Sidebar */
 .dashboard-sidebar-aside {
-    width: 250px;
-    min-width: 250px;
+    --bs-offcanvas-width: min(18rem, 88vw);
+    --bs-offcanvas-bg: var(--bg-sidebar);
+    --bs-offcanvas-color: var(--text-white);
     background: var(--bg-sidebar);
     color: var(--text-white);
-    border-right: 1px solid var(--border-light);
-    display: flex;
-    flex-direction: column;
-    position: sticky;
-    top: 70px; /* Sits right under the navbar if the navbar is sticky */
-    height: calc(100vh - 70px);
+}
+
+.dashboard-sidebar-aside .dashboard-sidebar-panel {
+    padding: 0;
     overflow-y: auto;
-    transition: all 0.3s ease;
-    z-index: 100;
+    overscroll-behavior-y: contain;
+    scrollbar-color: #475569 transparent;
+}
+
+@media (min-width: 768px) {
+    .dashboard-sidebar-aside {
+        flex: 0 0 clamp(13rem, 21vw, 15.625rem);
+        align-self: stretch;
+        background-color: var(--bg-sidebar) !important;
+    }
+
+    .dashboard-sidebar-aside .dashboard-sidebar-panel {
+        display: block;
+        position: sticky;
+        top: var(--dashboard-header-height);
+        max-height: calc(100dvh - var(--dashboard-header-height));
+        overflow-y: auto;
+    }
 }
 
 .dashboard-sidebar {
-    padding: 1.25rem !important;
-    display: flex;
-    flex-direction: column;
-    height: 100%;
+    padding: 1.25rem;
 }
 
 .dashboard-main-area {
@@ -116,6 +131,10 @@ body {
     font-size: 0.85rem;
     font-weight: 600;
     margin-top: 0.5rem;
+}
+
+.dashboard-sidebar-account {
+    overflow-wrap: anywhere;
 }
 
 .dashboard-sidebar small.text-white-50 {
@@ -158,6 +177,11 @@ body {
 .dashboard-sidebar .nav-link:hover {
     background: rgba(255, 255, 255, 0.08);
     color: #ffffff !important;
+}
+
+.dashboard-sidebar .nav-link:focus-visible {
+    outline: 2px solid #93c5fd;
+    outline-offset: 2px;
 }
 
 .dashboard-sidebar .nav-link.active {
@@ -478,17 +502,17 @@ body {
 /* ============================================
    RESPONSIVE DESIGN BREAKPOINTS
    ============================================ */
-@media (max-width: 768px) {
+@media (max-width: 767.98px) {
     .dashboard-layout {
         flex-direction: column;
-    }
-    .dashboard-sidebar-aside {
-        display: none; /* Hidden on mobile, offcanvas will show */
     }
     .dashboard-main-area {
         width: 100%;
     }
     .dashboard-topbar {
+        position: sticky;
+        top: var(--dashboard-header-height);
+        z-index: 1030;
         padding-left: 0.5rem;
         padding-right: 0.5rem;
     }

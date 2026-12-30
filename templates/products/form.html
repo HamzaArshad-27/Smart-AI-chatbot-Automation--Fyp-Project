@@ -333,12 +333,12 @@
                         <textarea name="description" id="id_description" class="field-input" rows="8" style="line-height:1.65" required placeholder="Detailed product description...">{{ form.description.value|default:'' }}</textarea>
                         <details id="listingCopyTools" class="mt-2" data-url="{% url 'products:ai_description' %}" data-timeout="{{ ai_description_timeout }}">
                             <summary>Generate a description from reviewed details</summary>
-                            <label for="listingNotes">Reviewed features and uses (one fact per line)</label>
-                            <textarea id="listingNotes" class="field-input" rows="4" maxlength="2000"></textarea>
+                            <label for="listingNotes">Additional product details (optional)</label>
+                            <textarea id="listingNotes" class="field-input" rows="4" maxlength="2000" placeholder="Add features you want included, one per line."></textarea>
                             <button id="generateListingCopy" type="button" class="btn btn-outline-primary">Generate description</button>
                             <button id="adoptListingCopy" type="button" class="btn btn-outline-primary" disabled>Use description</button>
                             <p id="listingCopyStatus" role="status"></p>
-                            <p id="listingCopyPreview"></p>
+                            <p id="listingCopyPreview" style="white-space: pre-line;"></p>
                         </details>
                         {% if form.description.errors %}
                             <div class="invalid-feedback d-block">{{ form.description.errors.0 }}</div>

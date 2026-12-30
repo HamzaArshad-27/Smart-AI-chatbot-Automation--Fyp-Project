@@ -205,7 +205,8 @@ def _begin_turn(user, draft_id, revision, image):
             draft = owned_draft(user, draft_id, lock=True)
             _assert_editable(draft, revision)
             draft.operation_token = token
-            budget = settings.AI_IMAGE_BUDGET if image else max(settings.OLLAMA_TIMEOUT * 2, settings.SELLER_DESCRIPTION_TIMEOUT)
+            budget = (settings.AI_IMAGE_BUDGET + settings.SELLER_DESCRIPTION_TIMEOUT if image
+                      else max(settings.OLLAMA_TIMEOUT * 2, settings.SELLER_DESCRIPTION_TIMEOUT))
             draft.operation_expires_at = timezone.now() + timedelta(seconds=budget + 15)
             if image is not None:
                 old_name = draft.uploaded_image.name
